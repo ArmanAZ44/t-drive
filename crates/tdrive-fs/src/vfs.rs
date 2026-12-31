@@ -68,6 +68,7 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
         transfers: TransferManager,
     ) -> FsResult<Self> {
         std::fs::create_dir_all(&cfg.staging_dir)?;
+        let _ = crate::spool::sweep_orphan_spools(&cfg.staging_dir);
         Ok(Self {
             cfg: RwLock::new(cfg),
             backend,
@@ -109,6 +110,20 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
 
     pub fn is_vault_unlocked(&self) -> bool {
         self.crypto.read().is_some()
+    }
+
+    /// Returns true if this drive has encryption configured or unlocked so temporary
+    /// write spools must be encrypted with an ephemeral in-memory key.
+    pub fn is_encrypted_mode(&self) -> bool {
+        self.vault_header.read().is_some() || self.crypto.read().is_some()
+    }
+
+    pub fn staging_dir(&self) -> std::path::PathBuf {
+        self.cfg.read().staging_dir.clone()
+    }
+
+    pub fn disk_reserve_bytes(&self) -> u64 {
+        self.cfg.read().disk_reserve_bytes
     }
 
     pub fn vault_header(&self) -> Option<VaultHeader> {
@@ -302,12 +317,27 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
             .await
     }
 
+    /// Stream arbitrary bytes from any `Read` source (such as [`crate::WriteSpoolReader`])
+    /// into Telegram Saved Messages with constant RAM overhead.
+    pub async fn put_reader<R: Read>(
+        &self,
+        raw_path: &str,
+        plaintext_size: u64,
+        reader: &mut R,
+    ) -> FsResult<FsNode> {
+        self.upload_from_reader(raw_path, plaintext_size, reader)
+            .await
+    }
+
     async fn upload_from_reader<R: Read>(
         &self,
         raw_path: &str,
         plaintext_size: u64,
         reader: &mut R,
     ) -> FsResult<FsNode> {
+        if self.is_encrypted_mode() && self.crypto.read().is_none() {
+            return Err(FsError::AccessDenied("encrypted vault is locked".into()));
+        }
         let path = normalize_virtual_path(raw_path)?;
         let (parent_path, name) =
             split_virtual_path(&path).ok_or_else(|| FsError::IsDirectory("/".into()))?;
@@ -1097,20 +1127,9 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
         Ok((Some(name.to_string()), None))
     }
 
-    /// Helper for staging-file reads on Windows WinFsp write handles.
+    /// Default free-disk-space reserve required before allocating staging spools.
     pub fn default_staging_reserve() -> u64 {
         STAGING_DISK_RESERVE_BYTES
-    }
-
-    /// Helper to stage write buffer into a temp file (used by WinFsp write handles).
-    pub fn write_spool_temp(&self, file_name: &str, data: &[u8]) -> FsResult<std::path::PathBuf> {
-        let dir = self.cfg.read().staging_dir.clone();
-        ensure_disk_space(&dir, data.len() as u64, self.cfg.read().disk_reserve_bytes)?;
-        let path = dir.join(file_name);
-        let mut f = std::fs::File::create(&path)?;
-        f.write_all(data)?;
-        f.seek(SeekFrom::Start(0))?;
-        Ok(path)
     }
 }
 
@@ -1332,5 +1351,58 @@ mod tests {
                 .unwrap(),
             &payload[70_000..82_345]
         );
+    }
+
+    #[tokio::test]
+    async fn encrypted_write_spool_streams_via_put_reader_and_guards_locked_vault() {
+        let (_dir, backend, vfs) = make_vfs(4096);
+        let (hdr, eng) =
+            EncryptionEngine::create_vault_with_params("spool-vault-pw", true, 4096, 1, 1).unwrap();
+        vfs.init_encryption_engine(hdr, eng);
+        assert!(vfs.is_encrypted_mode());
+
+        // Write random-offset data across a 64 KiB block boundary into an encrypted WriteSpool.
+        let mut spool =
+            crate::spool::WriteSpool::open(&vfs.staging_dir(), vfs.is_encrypted_mode(), 1024)
+                .unwrap();
+        let secret_marker = b"SUPER_SECRET_WIN_FSP_SPOOL_PAYLOAD";
+        spool.write_at(0, b"HEAD").unwrap();
+        spool.write_at(65_520, secret_marker).unwrap();
+        spool.flush_io().unwrap();
+
+        // Raw spool file on disk must never contain plaintext.
+        let raw_spool = std::fs::read(spool.path()).unwrap();
+        assert!(
+            !raw_spool
+                .windows(secret_marker.len())
+                .any(|w| w == secret_marker)
+        );
+
+        let size = spool.logical_len();
+        let mut reader = spool.reader();
+        let node = vfs
+            .put_reader("/spooled.bin", size, &mut reader)
+            .await
+            .unwrap();
+        drop(reader);
+        drop(spool);
+
+        assert!(node.encrypted);
+        assert_eq!(backend.upload_file_calls(), node.chunk_count as u64);
+        assert_eq!(
+            vfs.read_range("/spooled.bin", 65_520, secret_marker.len())
+                .await
+                .unwrap(),
+            secret_marker
+        );
+
+        // Once locked, writes must be rejected instead of writing plaintext.
+        vfs.lock_vault();
+        assert!(vfs.is_encrypted_mode());
+        let err = vfs
+            .put_bytes("/should_fail.txt", b"plain")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, FsError::AccessDenied(_)));
     }
 }

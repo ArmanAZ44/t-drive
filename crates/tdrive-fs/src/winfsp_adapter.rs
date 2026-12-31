@@ -18,7 +18,13 @@ use winfsp::host::{FileSystemHost, FineGuard, VolumeParams};
 use winfsp::{FspError, FspInit, Result as FspResult};
 
 use crate::error::{FsError, FsResult};
+use crate::spool::WriteSpool;
 use crate::vfs::VirtualFs;
+
+/// Standard Win32 NTSTATUS code for insufficient disk space (`STATUS_DISK_FULL`).
+const STATUS_DISK_FULL: NTSTATUS = NTSTATUS(0xC000_007F_u32 as i32);
+/// Chunk size used when streaming an existing remote file into a `WriteSpool` for partial edits.
+const EXISTING_COPY_CHUNK: usize = 1024 * 1024;
 
 /// Active WinFsp mount handle; unmounts cleanly on drop.
 pub struct WinFspMountHandle {
@@ -42,18 +48,88 @@ impl Drop for WinFspMountHandle {
 }
 
 /// Open file or directory handle passed across WinFsp callbacks.
+///
+/// Write staging uses a sparse, block-indexed [`WriteSpool`] on disk instead of an
+/// in-memory `Vec<u8>`, keeping RAM usage constant regardless of file size. On
+/// encrypted drives the spool is encrypted block-by-block with a volatile,
+/// memory-only `XChaCha20-Poly1305` key so plaintext never touches disk.
 pub struct TDriveHandle {
     path: String,
     is_dir: bool,
     origin: NodeOrigin,
     delete_on_close: Mutex<bool>,
-    write_buffer: Mutex<Option<Vec<u8>>>,
+    write_spool: Mutex<Option<WriteSpool>>,
     dir_buffer: DirBuffer,
 }
 
 pub struct TDriveWinFspContext {
     vfs: Arc<VirtualFs<dyn TelegramBackend>>,
     rt: tokio::runtime::Handle,
+}
+
+impl TDriveWinFspContext {
+    fn ensure_spool_for_write(
+        &self,
+        ctx: &TDriveHandle,
+        guard: &mut Option<WriteSpool>,
+        load_existing: bool,
+    ) -> FspResult<()> {
+        if self.vfs.is_encrypted_mode() && !self.vfs.is_vault_unlocked() {
+            return Err(nt_err(STATUS_ACCESS_DENIED));
+        }
+        if guard.is_some() {
+            return Ok(());
+        }
+        let mut spool = WriteSpool::open(
+            &self.vfs.staging_dir(),
+            self.vfs.is_encrypted_mode(),
+            self.vfs.disk_reserve_bytes(),
+        )
+        .map_err(map_fs_error)?;
+
+        if load_existing {
+            let attr = self.vfs.stat(&ctx.path).map_err(map_fs_error)?;
+            let mut off = 0u64;
+            while off < attr.node.size {
+                let to_read = (attr.node.size - off).min(EXISTING_COPY_CHUNK as u64) as usize;
+                let chunk = self
+                    .rt
+                    .block_on(self.vfs.read_range(&ctx.path, off, to_read))
+                    .map_err(map_fs_error)?;
+                if chunk.is_empty() {
+                    break;
+                }
+                spool.write_at(off, &chunk).map_err(map_fs_error)?;
+                off += chunk.len() as u64;
+            }
+            spool.mark_clean();
+        }
+        *guard = Some(spool);
+        Ok(())
+    }
+
+    fn flush_spool_locked(
+        &self,
+        ctx: &TDriveHandle,
+        spool: &mut WriteSpool,
+    ) -> FspResult<crate::vfs::NodeAttributes> {
+        if !spool.is_dirty() {
+            return self.vfs.stat(&ctx.path).map_err(map_fs_error);
+        }
+        spool.flush_io().map_err(map_fs_error)?;
+        let size = spool.logical_len();
+        let mut reader = spool.reader();
+        let node = self
+            .rt
+            .block_on(self.vfs.put_reader(&ctx.path, size, &mut reader))
+            .map_err(map_fs_error)?;
+        drop(reader);
+        spool.mark_clean();
+        Ok(crate::vfs::NodeAttributes {
+            win_attributes: VirtualFs::<dyn TelegramBackend>::win_attributes(&node),
+            node,
+        })
+    }
 }
 
 pub fn mount_vfs(
@@ -106,6 +182,7 @@ fn map_fs_error(err: FsError) -> FspError {
         FsError::Core(tdrive_core::CoreError::InvalidName(_)) => nt_err(STATUS_OBJECT_NAME_INVALID),
         FsError::Core(tdrive_core::CoreError::NotEmpty(_)) => nt_err(STATUS_DIRECTORY_NOT_EMPTY),
         FsError::Core(tdrive_core::CoreError::ForeignReadOnly) => nt_err(STATUS_ACCESS_DENIED),
+        FsError::Core(tdrive_core::CoreError::DiskFull { .. }) => nt_err(STATUS_DISK_FULL),
         _ => nt_err(STATUS_INVALID_DEVICE_REQUEST),
     }
 }
@@ -175,7 +252,7 @@ impl FileSystemContext for TDriveWinFspContext {
             is_dir: attr.node.kind == NodeKind::Directory,
             origin: attr.node.origin,
             delete_on_close: Mutex::new(false),
-            write_buffer: Mutex::new(None),
+            write_spool: Mutex::new(None),
             dir_buffer: DirBuffer::new(),
         })
     }
@@ -210,11 +287,11 @@ impl FileSystemContext for TDriveWinFspContext {
                 is_dir: true,
                 origin: NodeOrigin::Managed,
                 delete_on_close: Mutex::new(false),
-                write_buffer: Mutex::new(None),
+                write_spool: Mutex::new(None),
                 dir_buffer: DirBuffer::new(),
             })
         } else {
-            // Stage empty buffer; actual upload commits on flush/cleanup.
+            // Create an empty remote placeholder immediately and attach a clean WriteSpool.
             let node = self
                 .rt
                 .block_on(self.vfs.put_bytes(&path, &[]))
@@ -224,12 +301,18 @@ impl FileSystemContext for TDriveWinFspContext {
                 node,
             };
             fill_file_info(&attr, file_info.as_mut());
+            let spool = WriteSpool::open(
+                &self.vfs.staging_dir(),
+                self.vfs.is_encrypted_mode(),
+                self.vfs.disk_reserve_bytes(),
+            )
+            .map_err(map_fs_error)?;
             Ok(TDriveHandle {
                 path,
                 is_dir: false,
                 origin: NodeOrigin::Managed,
                 delete_on_close: Mutex::new(false),
-                write_buffer: Mutex::new(Some(Vec::new())),
+                write_spool: Mutex::new(Some(spool)),
                 dir_buffer: DirBuffer::new(),
             })
         }
@@ -238,11 +321,19 @@ impl FileSystemContext for TDriveWinFspContext {
     fn close(&self, _context: Self::FileContext) {}
 
     fn cleanup(&self, context: &Self::FileContext, _file_name: Option<&U16CStr>, _flags: u32) {
-        if let Some(buf) = context.write_buffer.lock().take() {
-            let _ = self.rt.block_on(self.vfs.put_bytes(&context.path, &buf));
-        }
-        if *context.delete_on_close.lock() {
+        let delete_pending = *context.delete_on_close.lock();
+        let spool_opt = context.write_spool.lock().take();
+        if delete_pending {
+            // Drop any dirty spool without wasting bandwidth uploading a deleted file.
+            drop(spool_opt);
             let _ = self.rt.block_on(self.vfs.delete(&context.path, false));
+            return;
+        }
+        if let Some(mut spool) = spool_opt {
+            if spool.is_dirty() {
+                let _ = self.flush_spool_locked(context, &mut spool);
+            }
+            drop(spool);
         }
     }
 
@@ -252,17 +343,12 @@ impl FileSystemContext for TDriveWinFspContext {
         file_info: &mut FileInfo,
     ) -> FspResult<()> {
         if let Some(ctx) = context {
-            if let Some(buf) = ctx.write_buffer.lock().clone() {
-                let node = self
-                    .rt
-                    .block_on(self.vfs.put_bytes(&ctx.path, &buf))
-                    .map_err(map_fs_error)?;
-                let attr = crate::vfs::NodeAttributes {
-                    win_attributes: VirtualFs::<dyn TelegramBackend>::win_attributes(&node),
-                    node,
-                };
+            let mut guard = ctx.write_spool.lock();
+            if let Some(spool) = guard.as_mut()
+                && spool.is_dirty()
+            {
+                let attr = self.flush_spool_locked(ctx, spool)?;
                 fill_file_info(&attr, file_info);
-                *ctx.write_buffer.lock() = None;
                 return Ok(());
             }
             let attr = self.vfs.stat(&ctx.path).map_err(map_fs_error)?;
@@ -278,9 +364,11 @@ impl FileSystemContext for TDriveWinFspContext {
     ) -> FspResult<()> {
         let attr = self.vfs.stat(&context.path).map_err(map_fs_error)?;
         fill_file_info(&attr, file_info);
-        if let Some(buf) = context.write_buffer.lock().as_ref() {
-            file_info.file_size = buf.len() as u64;
-            file_info.allocation_size = (buf.len() as u64).div_ceil(4096) * 4096;
+        if let Some(spool) = context.write_spool.lock().as_ref()
+            && spool.is_dirty()
+        {
+            file_info.file_size = spool.logical_len();
+            file_info.allocation_size = spool.logical_len().div_ceil(4096) * 4096;
         }
         Ok(())
     }
@@ -297,7 +385,10 @@ impl FileSystemContext for TDriveWinFspContext {
         if context.origin != NodeOrigin::Managed {
             return Err(nt_err(STATUS_ACCESS_DENIED));
         }
-        *context.write_buffer.lock() = Some(Vec::new());
+        let mut guard = context.write_spool.lock();
+        self.ensure_spool_for_write(context, &mut guard, false)?;
+        let spool = guard.as_mut().unwrap();
+        spool.overwrite().map_err(map_fs_error)?;
         let attr = self.vfs.stat(&context.path).map_err(map_fs_error)?;
         fill_file_info(&attr, file_info);
         file_info.file_size = 0;
@@ -306,14 +397,14 @@ impl FileSystemContext for TDriveWinFspContext {
     }
 
     fn read(&self, context: &Self::FileContext, buffer: &mut [u8], offset: u64) -> FspResult<u32> {
-        if let Some(buf) = context.write_buffer.lock().as_ref() {
-            if offset >= buf.len() as u64 {
-                return Ok(0);
+        {
+            let mut guard = context.write_spool.lock();
+            if let Some(spool) = guard.as_mut()
+                && spool.is_dirty()
+            {
+                let n = spool.read_at(offset, buffer).map_err(map_fs_error)?;
+                return Ok(n as u32);
             }
-            let start = offset as usize;
-            let n = (buf.len() - start).min(buffer.len());
-            buffer[..n].copy_from_slice(&buf[start..start + n]);
-            return Ok(n as u32);
         }
         let data = self
             .rt
@@ -336,36 +427,29 @@ impl FileSystemContext for TDriveWinFspContext {
         if context.is_dir || context.origin != NodeOrigin::Managed {
             return Err(nt_err(STATUS_ACCESS_DENIED));
         }
-        let mut guard = context.write_buffer.lock();
-        if guard.is_none() {
-            let existing = self
-                .rt
-                .block_on(self.vfs.read_all(&context.path))
-                .map_err(map_fs_error)?;
-            *guard = Some(existing);
-        }
-        let data = guard.as_mut().unwrap();
+        let mut guard = context.write_spool.lock();
+        self.ensure_spool_for_write(context, &mut guard, true)?;
+        let spool = guard.as_mut().unwrap();
+
         let pos = if write_to_eof {
-            data.len()
+            spool.logical_len()
         } else {
-            offset as usize
+            offset
         };
-        if constrained_io {
-            if pos >= data.len() {
+        let written = if constrained_io {
+            if pos >= spool.logical_len() {
                 return Ok(0);
             }
-            let n = (data.len() - pos).min(buffer.len());
-            data[pos..pos + n].copy_from_slice(&buffer[..n]);
-            file_info.file_size = data.len() as u64;
-            return Ok(n as u32);
-        }
-        if pos + buffer.len() > data.len() {
-            data.resize(pos + buffer.len(), 0);
-        }
-        data[pos..pos + buffer.len()].copy_from_slice(buffer);
-        file_info.file_size = data.len() as u64;
-        file_info.allocation_size = (data.len() as u64).div_ceil(4096) * 4096;
-        Ok(buffer.len() as u32)
+            let max_n = (spool.logical_len() - pos).min(buffer.len() as u64) as usize;
+            spool
+                .write_at(pos, &buffer[..max_n])
+                .map_err(map_fs_error)?
+        } else {
+            spool.write_at(pos, buffer).map_err(map_fs_error)?
+        };
+        file_info.file_size = spool.logical_len();
+        file_info.allocation_size = spool.logical_len().div_ceil(4096) * 4096;
+        Ok(written as u32)
     }
 
     fn set_file_size(
@@ -379,16 +463,10 @@ impl FileSystemContext for TDriveWinFspContext {
             return Err(nt_err(STATUS_ACCESS_DENIED));
         }
         if !set_allocation_size {
-            let mut guard = context.write_buffer.lock();
-            if guard.is_none() {
-                let existing = self
-                    .rt
-                    .block_on(self.vfs.read_all(&context.path))
-                    .map_err(map_fs_error)?;
-                *guard = Some(existing);
-            }
-            let data = guard.as_mut().unwrap();
-            data.resize(new_size as usize, 0);
+            let mut guard = context.write_spool.lock();
+            self.ensure_spool_for_write(context, &mut guard, true)?;
+            let spool = guard.as_mut().unwrap();
+            spool.set_len(new_size).map_err(map_fs_error)?;
             file_info.file_size = new_size;
             file_info.allocation_size = new_size.div_ceil(4096) * 4096;
         }

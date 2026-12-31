@@ -570,6 +570,15 @@ async fn finalize_wizard_account(
             .map_err(|e| e.to_string())?;
     }
 
+    let cache_dir = if params.cache_dir.trim().is_empty() {
+        store
+            .paths()
+            .account_default_cache_dir(&acc_id)
+            .to_string_lossy()
+            .to_string()
+    } else {
+        params.cache_dir.trim().to_string()
+    };
     let api_hash_protected = protect_to_base64(api_hash_plain.as_bytes()).map_err(|e| e.to_string())?;
     let cfg = AccountConfig {
         id: acc_id.clone(),
@@ -583,7 +592,7 @@ async fn finalize_wizard_account(
         api_hash_protected,
         uses_shared_api_credentials: params.use_saved_api,
         proxy,
-        cache_dir: params.cache_dir,
+        cache_dir,
         cache_max_bytes: params.cache_max_gb.max(1) * 1024 * 1024 * 1024,
         encryption: EncryptionSettings {
             enabled: params.enable_encryption,
@@ -623,6 +632,7 @@ async fn finalize_wizard_account(
         if check_winfsp().installed {
             match rt.mount_winfsp(&letter) {
                 Ok(()) => {
+                    rt.start_sync_loop(60);
                     let _ = store.update_account(&acc_id, |a| {
                         a.status = AccountStatus::Mounted;
                         Ok(())
@@ -885,6 +895,11 @@ fn main() {
 
     let paths = AppPaths::default_user_paths().expect("failed to resolve per-user data directory");
     let store = AccountStore::new(paths);
+    if let Ok(app_state) = store.load_state() {
+        for acc in &app_state.accounts {
+            let _ = tdrive_fs::sweep_orphan_spools(&store.paths().account_staging_dir(&acc.id));
+        }
+    }
     let state = DesktopState {
         manager: MultiAccountManager::new(store),
         pending_auth: tokio::sync::Mutex::new(None),
