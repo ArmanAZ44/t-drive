@@ -20,6 +20,8 @@ use tdrive_telegram::{
 };
 use uuid::Uuid;
 
+mod win11;
+
 struct PendingAuth {
     account_id: String,
     session_path: std::path::PathBuf,
@@ -110,6 +112,9 @@ struct AppSnapshot {
     is_preview_mode: bool,
     language: AppLanguage,
     theme: AppTheme,
+    system_theme: String,
+    taskbar_theme: String,
+    system_accent_hex: String,
     start_with_windows: bool,
     onboarding_completed: bool,
     saved_api: SavedApiSummary,
@@ -250,10 +255,14 @@ fn build_snapshot(state: &DesktopState) -> Result<AppSnapshot, String> {
         },
     };
 
+    let sys = win11::detect_system_appearance();
     Ok(AppSnapshot {
         is_preview_mode: false,
         language: app_state.language,
         theme: app_state.theme,
+        system_theme: sys.theme,
+        taskbar_theme: sys.taskbar_theme,
+        system_accent_hex: sys.accent_hex,
         start_with_windows: app_state.start_with_windows,
         onboarding_completed: app_state.onboarding_completed,
         saved_api,
@@ -291,7 +300,26 @@ fn set_preferences(
     } else {
         let _ = autostart.disable();
     }
+    if let Some(win) = app.get_webview_window("main") {
+        let dark = match theme {
+            AppTheme::Dark => true,
+            AppTheme::Light => false,
+            AppTheme::System => win11::detect_system_appearance().theme == "dark",
+        };
+        win11::sync_window_dark_mode(&win, dark);
+    }
     build_snapshot(&state)
+}
+
+#[tauri::command]
+fn get_system_appearance() -> win11::SystemAppearance {
+    win11::detect_system_appearance()
+}
+
+#[tauri::command]
+async fn repair_winfsp(app: tauri::AppHandle) -> win11::WinFspRepairResult {
+    let resource_dir = app.path().resource_dir().ok();
+    win11::repair_winfsp_from_bundle(resource_dir).await
 }
 
 #[tauri::command]
@@ -925,10 +953,21 @@ fn main() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit T-Drive", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
+            let sys = win11::detect_system_appearance();
+            if let Some(win) = app.get_webview_window("main") {
+                win11::sync_window_dark_mode(&win, sys.theme == "dark");
+                win11::setup_snap_layout_support(&win);
+            }
+
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("T-Drive — Telegram Cloud Drive");
-            if let Ok(tray_img) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png")) {
+            let tray_bytes: &[u8] = if sys.taskbar_theme == "light" {
+                include_bytes!("../icons/tray-light.png")
+            } else {
+                include_bytes!("../icons/tray-dark.png")
+            };
+            if let Ok(tray_img) = tauri::image::Image::from_bytes(tray_bytes) {
                 tray_builder = tray_builder.icon(tray_img);
             } else if let Some(default_icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(default_icon.clone());
@@ -965,6 +1004,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_app_snapshot,
             set_preferences,
+            get_system_appearance,
+            repair_winfsp,
             save_wizard_state,
             check_winfsp_status,
             test_proxy_connection,

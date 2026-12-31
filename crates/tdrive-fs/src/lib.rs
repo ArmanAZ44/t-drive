@@ -15,5 +15,7 @@ pub use vfs::{
     FILE_ATTR_OFFLINE, FILE_ATTR_READONLY, NodeAttributes, VfsConfig, VirtualFs, sha256_hex,
 };
 pub use winfsp_check::{
-    WINFSP_DOWNLOAD_URL, WINFSP_RELEASES_GITHUB_URL, WinFspStatus, check_winfsp,
+    PINNED_WINFSP_MSI_NAME, PINNED_WINFSP_MSI_SHA256, PINNED_WINFSP_VERSION, WINFSP_COPYRIGHT,
+    WINFSP_REPO_URL, WinFspStateKind, WinFspStatus, check_winfsp, compare_versions,
+    locate_bundled_winfsp_msi,
 };

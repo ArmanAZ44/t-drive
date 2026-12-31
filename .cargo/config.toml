@@ -1,0 +1,4 @@
+# Statically link the MSVC C runtime (ucrt / vcruntime) on Windows x64 so T-Drive
+# and tdrive.exe run on clean Windows 10/11 systems with zero VC++ Redistributable dependency.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

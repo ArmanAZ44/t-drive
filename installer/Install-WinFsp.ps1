@@ -1,61 +1,57 @@
-<#
-.SYNOPSIS
-    Checks for WinFsp on Windows 10/11 x64 and installs it via winget or official MSI download.
-.DESCRIPTION
-    T-Drive requires WinFsp (GPLv3 with FOSS exception) to mount drives on Windows.
-    Run this script elevated (as Administrator) or let winget prompt for elevation.
-#>
-[CmdletBinding()]
+# Offline helper to verify and install/upgrade/repair the bundled WinFsp MSI.
+# Contains ZERO download URLs and works completely offline.
+
 param(
-    [switch]$CheckOnly
+    [string]$MsiPath = "",
+    [string]$ExpectedSha256 = "36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19",
+    [string]$LogPath = "$env:TEMP\tdrive-winfsp-repair.log"
 )
 
 $ErrorActionPreference = "Stop"
 
-function Test-WinFspInstalled {
-    $keys = @(
-        "HKLM:\SOFTWARE\WOW6432Node\WinFsp",
-        "HKLM:\SOFTWARE\WinFsp"
+if ([string]::IsNullOrWhiteSpace($MsiPath)) {
+    $candidates = @(
+        (Join-Path $PSScriptRoot "prerequisites\winfsp-2.2.26323.msi"),
+        (Join-Path $PSScriptRoot "winfsp-2.2.26323.msi"),
+        (Join-Path $env:ProgramFiles "T-Drive\prerequisites\winfsp-2.2.26323.msi")
     )
-    foreach ($key in $keys) {
-        if (Test-Path $key) {
-            $dir = (Get-ItemProperty -Path $key -Name "InstallDir" -ErrorAction SilentlyContinue).InstallDir
-            if ($dir) {
-                $dll = Join-Path $dir "bin\winfsp-x64.dll"
-                if (Test-Path $dll) {
-                    return @{ Installed = $true; InstallDir = $dir; DllPath = $dll }
-                }
-            }
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c) {
+            $MsiPath = $c
+            break
         }
     }
-    return @{ Installed = $false }
 }
 
-$status = Test-WinFspInstalled
-if ($status.Installed) {
-    Write-Host "WinFsp is already installed at: $($status.InstallDir)" -ForegroundColor Green
-    exit 0
-}
-
-if ($CheckOnly) {
-    Write-Host "WinFsp is NOT installed." -ForegroundColor Yellow
-    exit 1
-}
-
-if (Get-Command winget -ErrorAction SilentlyContinue) {
-    Write-Host "Installing WinFsp via winget (WinFsp.WinFsp)..." -ForegroundColor Cyan
-    winget install --id WinFsp.WinFsp --exact --accept-package-agreements --accept-source-agreements
-} else {
-    Write-Host "winget not found. Opening official WinFsp releases page (https://winfsp.dev/rel/)..." -ForegroundColor Yellow
-    Start-Process "https://winfsp.dev/rel/"
+if ([string]::IsNullOrWhiteSpace($MsiPath) -or -not (Test-Path -LiteralPath $MsiPath)) {
+    Write-Error "Bundled WinFsp MSI not found. Re-run the T-Drive installer to restore prerequisites."
     exit 2
 }
 
-$verify = Test-WinFspInstalled
-if ($verify.Installed) {
-    Write-Host "WinFsp installed successfully at: $($verify.InstallDir)" -ForegroundColor Green
-    exit 0
-} else {
-    Write-Warning "WinFsp installation finished, but winfsp-x64.dll was not detected yet. Try rebooting or installing manually from https://winfsp.dev/rel/."
-    exit 1
+$actualHash = (Get-FileHash -LiteralPath $MsiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualHash -ne $ExpectedSha256.ToLowerInvariant()) {
+    Write-Error "SHA-256 verification failed for bundled WinFsp MSI! Expected $ExpectedSha256, got $actualHash."
+    exit 3
 }
+
+$sig = Get-AuthenticodeSignature -LiteralPath $MsiPath
+if ($sig.Status -ne "Valid") {
+    Write-Error "Authenticode signature check failed for bundled WinFsp MSI (status: $($sig.Status))."
+    exit 4
+}
+
+Write-Host "Installing/repairing bundled WinFsp offline from $MsiPath..."
+$proc = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" `
+    -ArgumentList @("/i", "`"$MsiPath`"", "/qn", "/norestart", "/l*v", "`"$LogPath`"") `
+    -Wait -PassThru
+
+switch ($proc.ExitCode) {
+    0    { Write-Host "WinFsp is installed and healthy." }
+    3010 { Write-Warning "WinFsp installed successfully; a Windows restart is required (exit 3010)." }
+    1641 { Write-Warning "WinFsp installed successfully; restart initiated (exit 1641)." }
+    1602 { Write-Warning "WinFsp installation was cancelled (exit 1602)." }
+    1223 { Write-Warning "WinFsp installation was cancelled (exit 1223)." }
+    1618 { Write-Warning "Another MSI installation is in progress (exit 1618)." }
+    default { Write-Error "WinFsp MSI failed with exit code $($proc.ExitCode). See $LogPath" }
+}
+exit $proc.ExitCode
