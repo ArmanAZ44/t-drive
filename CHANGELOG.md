@@ -3,6 +3,17 @@
 All notable changes to T-Drive are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-31
+
+### Fixed
+- **Streaming temp-file spooling in WinFsp adapter (`TDriveHandle`):** Replaced the in-memory `Vec<u8>` write buffer in `crates/tdrive-fs/src/winfsp_adapter.rs` with a sparse, block-indexed `WriteSpool` (`crates/tdrive-fs/src/spool.rs`) using fixed 64 KiB blocks for constant RAM usage across arbitrary file sizes, random-offset writes, truncate, extend, and overwrite.
+- **No plaintext temp files on encrypted drives (even after a crash):** Encrypted drives now spool into `.espool` files encrypted block-by-block with fresh random `XNonce` values under a volatile, memory-only `XChaCha20-Poly1305` key (`ZeroizeOnDrop`). Orphaned `.spool`, `.espool`, and `.part` files are automatically swept on `VirtualFs` and desktop app startup.
+- **Existing-file edit streaming & disk-space enforcement:** Editing an existing remote file now streams via `read_range` in 1 MiB chunks instead of `read_all`. `WriteSpool` checks free disk space upfront before allocating new physical blocks and maps `DiskFull` to `STATUS_DISK_FULL`. Writes to a locked encrypted vault are rejected early via `VirtualFs::upload_from_reader`.
+- **Desktop startup polish:** Added default per-account `cache_dir` fallback if blank in `finalize_wizard_account`, started the background sync loop immediately after initial wizard mount, and swept orphaned staging spools on app startup.
+
+### Added
+- Tests for plain/encrypted `WriteSpool` random writes, truncate/re-extend zeroing, overwrite, ciphertext tamper detection, disk-space rejection, orphan sweeping, 3 GiB sparse files (< 1 MiB physical disk), and encrypted `WriteSpool -> VirtualFs::put_reader` integration.
+
 ## [1.0.0] - 2026-12-31
 
 ### Added

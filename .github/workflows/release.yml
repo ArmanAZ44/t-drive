@@ -78,16 +78,16 @@ jobs:
             > **WinFsp dependency:** The NSIS installer checks for WinFsp 2.x and helps open https://winfsp.dev/rel/ if missing. You can also run `Install-WinFsp.ps1`.
 
             #### What has been verified automatically
-            - `cargo fmt`, `cargo clippy -- -D warnings`, and `cargo test --workspace` on Linux and Windows CI (24 tests, mock backend)
-            - Streaming file upload path (`VirtualFs::put_file` / `upload_document_file`) verified with mock tests
-            - Frontend typecheck, production Vite build, and headless Chromium visual verification in EN (LTR) / FA (RTL), light & dark, `1060×720`, `720×560`, and 150% scaling
-            - Windows x64 Tauri desktop build, NSIS & MSI installers, CLI binary, and `SHA256SUMS.txt`
+            - `cargo fmt`, `cargo clippy -- -D warnings`, and `cargo test --workspace` on Linux and Windows CI (30 tests, mock backend), including sparse 3 GiB `WriteSpool` tests (plain & encrypted), ciphertext tamper detection, orphan cleanup, and disk-space rejection
+            - Streaming upload path (`WriteSpool` → `VirtualFs::put_reader` / `put_file` → `upload_document_file`) verified with mock tests
+            - Desktop app backend audit: all Tauri IPC commands (`apps/tdrive-desktop/src-tauri/src/main.rs`) route exclusively to `GrammersTelegramBackend` / real TCP+SOCKS5 `test_connection` (preview mock exists only when opened outside Tauri in a standalone browser without `__TAURI_INTERNALS__`, and CLI `--mock` / `smoke-test`)
+            - Frontend typecheck, production Vite build, and Windows x64 Tauri desktop build, NSIS & MSI installers, CLI binary, and `SHA256SUMS.txt`
 
             #### What is NOT yet tested (please test on Windows before relying on this release)
             - Live WinFsp Explorer mounting, Explorer copy/rename/delete/drag-and-drop, and Explorer/Defender anti-mass-download behavior
             - Live Telegram MTProto login, 2FA, SOCKS5 proxy, and real `FLOOD_WAIT` / expired file-reference recovery
-            - Real >2 GiB (free) / >4 GiB (Premium) chunked streaming upload & download over Telegram
+            - Real >2 GiB (free) / >4 GiB (Premium) chunked streaming upload & download over Telegram (note: `VirtualFs::upload_from_reader` still stages a dense `.part` upload spool during upload before calling `upload_document_file`, so staging free disk must cover the file size + 128 MiB reserve)
             - Multi-account concurrent mounting (`T:` + `U:`), crash recovery, and start-with-Windows autostart
             - Windows DPAPI secret storage (`CryptProtectData` / `CryptUnprotectData`) and multi-user Windows ACL isolation
             - Real Windows 10/11 DPI scaling, WebView2 rendering, and system tray behavior
-            - `grammers` upstream crate has not undergone a formal third-party security audit; Explorer writes through `winfsp_adapter.rs` currently buffer open handles in memory until spooling is added (use `tdrive-cli` / `put_file` for streaming >2 GiB uploads if RAM is constrained)
+            - `grammers` upstream crate has not undergone a formal third-party security audit
