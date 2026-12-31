@@ -1,0 +1,27 @@
+[package]
+name = "tdrive-telegram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MTProto Telegram backend trait, mock backend, and grammers-client implementation for T-Drive"
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+grammers-client.workspace = true
+grammers-mtsender.workspace = true
+grammers-session.workspace = true
+grammers-tl-types.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tdrive-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-socks.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
