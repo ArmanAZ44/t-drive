@@ -28,6 +28,7 @@ import type {
 } from "../types";
 import { getTranslations } from "../i18n";
 import { TutorialIllustration } from "./TutorialIllustrations";
+import { BidiText } from "./BidiText";
 import {
   finalizeWizardAccount,
   openExternalUrl,
@@ -86,10 +87,15 @@ export const SetupWizard: React.FC<Props> = ({
     language: isAddAccount ? currentLanguage : initialWizard.language || currentLanguage,
     theme: isAddAccount ? currentTheme : initialWizard.theme || currentTheme,
     current_step: initialWizard.in_progress && !isAddAccount ? Math.min(Math.max(initialWizard.current_step, 1), 6) : 1,
-    use_saved_api_credentials: isAddAccount && savedApi.configured ? true : initialWizard.use_saved_api_credentials && savedApi.configured,
-    drive_letter: initialWizard.drive_letter && !existingAccounts.some((a) => a.drive_letter.toUpperCase() === initialWizard.drive_letter.toUpperCase())
-      ? initialWizard.drive_letter
-      : suggestFreeLetter(existingAccounts),
+    use_saved_api_credentials:
+      isAddAccount && savedApi.configured
+        ? true
+        : initialWizard.use_saved_api_credentials && savedApi.configured,
+    drive_letter:
+      initialWizard.drive_letter &&
+      !existingAccounts.some((a) => a.drive_letter.toUpperCase() === initialWizard.drive_letter.toUpperCase())
+        ? initialWizard.drive_letter
+        : suggestFreeLetter(existingAccounts),
     drive_name: isAddAccount ? `Drive ${existingAccounts.length + 1}` : initialWizard.drive_name || "Personal",
   }));
 
@@ -105,38 +111,54 @@ export const SetupWizard: React.FC<Props> = ({
   const [tutorialStep, setTutorialStep] = useState(0);
   const [showTroubleshooting, setShowTroubleshooting] = useState(false);
 
-  // Ephemeral auth state — NEVER persisted to disk or localStorage
+  // Ephemeral auth values — NEVER persisted to disk
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [loginCode, setLoginCode] = useState("");
   const [twoFactorNeeded, setTwoFactorNeeded] = useState(false);
   const [twoFactorHint, setTwoFactorHint] = useState<string | undefined>();
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
   const [showTwoFactor, setShowTwoFactor] = useState(false);
-  const [authUser, setAuthUser] = useState<{ id: number; username?: string; phone_masked?: string; is_premium: boolean } | null>(null);
+  const [authUser, setAuthUser] = useState<{
+    id: number;
+    username?: string;
+    phone_masked?: string;
+    is_premium: boolean;
+  } | null>(null);
 
   const [passphrase, setPassphrase] = useState("");
   const [passphraseConfirm, setPassphraseConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Persist non-sensitive wizard progress on every change (never codes or passwords!)
   useEffect(() => {
     void saveWizardState(wiz);
   }, [wiz]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && onCancel) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
 
   const updateWiz = <K extends keyof WizardState>(key: K, val: WizardState[K]) => {
     setWiz((prev) => ({ ...prev, [key]: val }));
   };
 
-  const apiIdValid = wiz.use_saved_api_credentials && savedApi.configured
-    ? true
-    : /^\d+$/.test(wiz.api_id.trim()) && Number(wiz.api_id.trim()) > 0;
-  const apiHashValid = wiz.use_saved_api_credentials && savedApi.configured
-    ? true
-    : /^[0-9a-fA-F]{32}$/.test(apiHash.trim());
+  const apiIdValid =
+    wiz.use_saved_api_credentials && savedApi.configured
+      ? true
+      : /^\d+$/.test(wiz.api_id.trim()) && Number(wiz.api_id.trim()) > 0;
+  const apiHashValid =
+    wiz.use_saved_api_credentials && savedApi.configured
+      ? true
+      : /^[0-9a-fA-F]{32}$/.test(apiHash.trim());
   const driveConflict = existingAccounts.some(
     (a) => a.drive_letter.toUpperCase() === wiz.drive_letter.toUpperCase()
   );
+  const proxyHostInvalid = wiz.proxy_mode === "socks5" && wiz.proxy_host.length > 0 && /\s/.test(wiz.proxy_host);
+  const proxyPortInvalid = wiz.proxy_mode === "socks5" && (wiz.proxy_port < 1 || wiz.proxy_port > 65535);
 
   const step = wiz.current_step;
 
@@ -149,7 +171,7 @@ export const SetupWizard: React.FC<Props> = ({
     setError(null);
     if (step === 1) {
       if (!agreed) {
-        setError(t.wizard.step1.unofficialTitle);
+        setError(t.wizard.step1.agreeRequired);
         return;
       }
       goStep(2);
@@ -160,9 +182,15 @@ export const SetupWizard: React.FC<Props> = ({
       return;
     }
     if (step === 3) {
-      if (wiz.proxy_mode === "socks5" && (!wiz.proxy_host.trim() || wiz.proxy_port < 1 || wiz.proxy_port > 65535)) {
-        setError(t.wizard.step3.testFail);
-        return;
+      if (wiz.proxy_mode === "socks5") {
+        if (!wiz.proxy_host.trim() || proxyHostInvalid) {
+          setError(t.wizard.step3.hostError);
+          return;
+        }
+        if (proxyPortInvalid) {
+          setError(t.wizard.step3.portError);
+          return;
+        }
       }
       goStep(4);
       return;
@@ -225,7 +253,6 @@ export const SetupWizard: React.FC<Props> = ({
           phoneMasked: authUser?.phone_masked,
           isPremium: authUser?.is_premium,
         });
-        // Clear ephemeral secrets from memory
         setApiHash("");
         setLoginCode("");
         setTwoFactorPassword("");
@@ -326,40 +353,55 @@ export const SetupWizard: React.FC<Props> = ({
 
   return (
     <div className="wizard-shell">
-      <div className="wizard-frame">
+      <div className="wizard-frame anim-enter">
         <header className="wizard-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <img src="/tdrive-icon.svg" alt="T-Drive" width={30} height={30} style={{ borderRadius: 7 }} />
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>
-                {isAddAccount ? t.wizard.addAccountTitle : t.wizard.setupTitle}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
-                {t.wizard.stepOf.replace("{current}", String(step)).replace("{total}", "7")}
+          <div className="wizard-header-top">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <img src="/tdrive-icon.svg" alt="T-Drive" width={32} height={32} style={{ borderRadius: 8 }} />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "var(--text-md)" }}>
+                  {isAddAccount ? t.wizard.addAccountTitle : t.wizard.setupTitle}
+                </div>
+                <div style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
+                  {t.wizard.stepOf.replace("{current}", String(step)).replace("{total}", "7")}
+                </div>
               </div>
             </div>
+            {onCancel && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>
+                {t.common.close}
+              </button>
+            )}
           </div>
 
-          <div className="stepper" aria-label="Setup steps">
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <div
-                key={n}
-                className={`step-dot ${n === step ? "active" : n < step ? "done" : ""}`}
-                aria-current={n === step ? "step" : undefined}
-              >
-                {n < step ? "✓" : n}
-              </div>
-            ))}
+          <div className="stepper-labeled" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={7}>
+            {t.wizard.stepLabels.map((label, idx) => {
+              const n = idx + 1;
+              return (
+                <div
+                  key={label}
+                  className={`stepper-item ${n === step ? "active" : n < step ? "done" : ""}`}
+                >
+                  <div className="step-bar" />
+                  <span className="step-label">
+                    {n < step ? "✓ " : ""}
+                    {label}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </header>
 
-        <main className="wizard-body">
+        <main className="wizard-body anim-enter" key={step}>
           {/* STEP 1: Welcome, Language & Theme */}
           {step === 1 && (
             <>
               <div>
                 <h1 className="wizard-title">{t.wizard.step1.title}</h1>
-                <p className="wizard-subtitle">{t.wizard.step1.subtitle}</p>
+                <p className="wizard-subtitle">
+                  <BidiText text={t.wizard.step1.subtitle} />
+                </p>
               </div>
 
               <div className="form-grid-2">
@@ -407,18 +449,18 @@ export const SetupWizard: React.FC<Props> = ({
 
               <div className="alert alert-warning">
                 <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <strong>{t.wizard.step1.unofficialTitle}</strong>
-                  <span>{t.wizard.step1.unofficialBody}</span>
+                <div>
+                  <strong>{t.wizard.step1.unofficialTitle}: </strong>
+                  <BidiText text={t.wizard.step1.unofficialBody} />
                 </div>
               </div>
 
               <div className="alert alert-info">
                 <KeyRound size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>{t.wizard.step1.noKeysNote}</span>
+                <BidiText text={t.wizard.step1.noKeysNote} />
               </div>
 
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer", fontSize: 13.5 }}>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={agreed}
@@ -434,19 +476,27 @@ export const SetupWizard: React.FC<Props> = ({
           {step === 2 && (
             <>
               <div>
-                <h1 className="wizard-title">{t.wizard.step2.title}</h1>
-                <p className="wizard-subtitle">{t.wizard.step2.subtitle}</p>
+                <h1 className="wizard-title">
+                  <BidiText text={t.wizard.step2.title} />
+                </h1>
+                <p className="wizard-subtitle">
+                  <BidiText text={t.wizard.step2.subtitle} />
+                </p>
               </div>
 
               <div className={`alert ${winfsp.installed ? "alert-success" : winfsp.platform_supported ? "alert-warning" : "alert-info"}`}>
-                {winfsp.installed ? <CheckCircle2 size={18} /> : <Info size={18} />}
+                {winfsp.installed ? <CheckCircle2 size={18} /> : <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />}
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <strong>
-                    {winfsp.installed
-                      ? t.wizard.step2.installed
-                      : winfsp.platform_supported
-                        ? t.wizard.step2.missing
-                        : t.wizard.step2.unsupported}
+                    <BidiText
+                      text={
+                        winfsp.installed
+                          ? t.wizard.step2.installed
+                          : winfsp.platform_supported
+                            ? t.wizard.step2.missing
+                            : t.wizard.step2.unsupported
+                      }
+                    />
                   </strong>
                   <span dir="auto">{winfsp.message}</span>
                   {winfsp.version && (
@@ -464,7 +514,7 @@ export const SetupWizard: React.FC<Props> = ({
 
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button className="btn btn-primary" onClick={() => void openExternalUrl(winfsp.download_url)}>
-                  <ExternalLink size={15} /> {t.wizard.step2.downloadBtn}
+                  <ExternalLink size={15} /> <BidiText text={t.wizard.step2.downloadBtn} />
                 </button>
                 <button
                   className="btn"
@@ -476,7 +526,9 @@ export const SetupWizard: React.FC<Props> = ({
                   <RefreshCw size={15} /> {t.wizard.step2.recheckBtn}
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)" }}>{t.wizard.step2.skipNote}</p>
+              <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--text-tertiary)" }}>
+                <BidiText text={t.wizard.step2.skipNote} />
+              </p>
             </>
           )}
 
@@ -485,7 +537,9 @@ export const SetupWizard: React.FC<Props> = ({
             <>
               <div>
                 <h1 className="wizard-title">{t.wizard.step3.title}</h1>
-                <p className="wizard-subtitle">{t.wizard.step3.subtitle}</p>
+                <p className="wizard-subtitle">
+                  <BidiText text={t.wizard.step3.subtitle} />
+                </p>
               </div>
 
               <div className="choice-grid">
@@ -508,8 +562,12 @@ export const SetupWizard: React.FC<Props> = ({
                     setProxyResult(null);
                   }}
                 >
-                  <strong>{t.wizard.step3.modeSocks5}</strong>
-                  <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{t.wizard.step3.modeSocks5Desc}</span>
+                  <strong>
+                    <BidiText text={t.wizard.step3.modeSocks5} />
+                  </strong>
+                  <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                    <BidiText text={t.wizard.step3.modeSocks5Desc} />
+                  </span>
                 </button>
               </div>
 
@@ -520,23 +578,25 @@ export const SetupWizard: React.FC<Props> = ({
                       <label htmlFor="proxy-host">{t.wizard.step3.hostLabel}</label>
                       <input
                         id="proxy-host"
-                        className="input input-ltr"
+                        className={`input input-ltr mono ${proxyHostInvalid ? "is-invalid" : ""}`}
                         placeholder="127.0.0.1"
                         value={wiz.proxy_host}
                         onChange={(e) => updateWiz("proxy_host", e.target.value.trim())}
                       />
+                      {proxyHostInvalid && <div className="field-error">{t.wizard.step3.hostError}</div>}
                     </div>
                     <div className="field">
                       <label htmlFor="proxy-port">{t.wizard.step3.portLabel}</label>
                       <input
                         id="proxy-port"
                         type="number"
-                        className="input input-ltr"
+                        className={`input input-ltr mono ${proxyPortInvalid ? "is-invalid" : ""}`}
                         min={1}
                         max={65535}
                         value={wiz.proxy_port}
-                        onChange={(e) => updateWiz("proxy_port", Number(e.target.value) || 1080)}
+                        onChange={(e) => updateWiz("proxy_port", Number(e.target.value) || 0)}
                       />
+                      {proxyPortInvalid && <div className="field-error">{t.wizard.step3.portError}</div>}
                     </div>
                   </div>
                   <div className="form-grid-2">
@@ -569,7 +629,7 @@ export const SetupWizard: React.FC<Props> = ({
                 </button>
                 {proxyResult && (
                   <span className={`status-pill ${proxyResult.ok ? "status-mounted" : "status-error"}`}>
-                    {proxyResult.ok ? t.wizard.step3.testOk : t.wizard.step3.testFail}{" "}
+                    <BidiText text={proxyResult.ok ? t.wizard.step3.testOk : t.wizard.step3.testFail} />{" "}
                     {proxyResult.ok && <span className="ltr-token">({proxyResult.latency_ms} ms)</span>}
                   </span>
                 )}
@@ -577,24 +637,32 @@ export const SetupWizard: React.FC<Props> = ({
 
               <div className="accordion">
                 <button type="button" className="accordion-trigger" onClick={() => setShowMtProxy((v) => !v)}>
-                  <span>{t.wizard.step3.mtproxyTitle}</span>
+                  <span>
+                    <BidiText text={t.wizard.step3.mtproxyTitle} />
+                  </span>
                   {showMtProxy ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                 </button>
-                {showMtProxy && <div className="accordion-body">{t.wizard.step3.mtproxyBody}</div>}
+                {showMtProxy && (
+                  <div className="accordion-body">
+                    <BidiText text={t.wizard.step3.mtproxyBody} />
+                  </div>
+                )}
               </div>
             </>
           )}
 
-          {/* STEP 4: API Credentials with Built-in Illustrated Tutorial */}
+          {/* STEP 4: API Credentials with Larger Illustrated Tutorial */}
           {step === 4 && (
             <>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div>
                   <h1 className="wizard-title">{t.wizard.step4.title}</h1>
-                  <p className="wizard-subtitle">{t.wizard.step4.subtitle}</p>
+                  <p className="wizard-subtitle">
+                    <BidiText text={t.wizard.step4.subtitle} />
+                  </p>
                 </div>
                 <button className="btn btn-primary" onClick={() => void openExternalUrl("https://my.telegram.org")}>
-                  <ExternalLink size={15} /> {t.wizard.step4.openSiteBtn}
+                  <ExternalLink size={15} /> <BidiText text={t.wizard.step4.openSiteBtn} />
                 </button>
               </div>
 
@@ -609,7 +677,7 @@ export const SetupWizard: React.FC<Props> = ({
                   <div>
                     <strong>{t.wizard.step4.reuseToggle}</strong>
                     <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                      {t.wizard.step4.reuseDesc.replace("{id}", String(savedApi.api_id ?? ""))}
+                      <BidiText text={t.wizard.step4.reuseDesc.replace("{id}", String(savedApi.api_id ?? ""))} />
                     </div>
                   </div>
                 </label>
@@ -617,20 +685,19 @@ export const SetupWizard: React.FC<Props> = ({
 
               {!(wiz.use_saved_api_credentials && savedApi.configured) && (
                 <>
-                  {/* Illustrated 5-step tutorial */}
                   <div className="tutorial-box">
                     <div className="tutorial-svg-wrap">
                       <TutorialIllustration step={tutorialStep} />
                     </div>
                     <div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", marginBottom: 4 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--accent)", marginBottom: 4 }}>
                         {t.wizard.step4.tutorialHeading}
                       </div>
-                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5 }}>
-                        {t.wizard.step4.tutorialSteps[tutorialStep].title}
+                      <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>
+                        <BidiText text={t.wizard.step4.tutorialSteps[tutorialStep].title} />
                       </h3>
-                      <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)" }}>
-                        {t.wizard.step4.tutorialSteps[tutorialStep].desc}
+                      <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--text-secondary)" }}>
+                        <BidiText text={t.wizard.step4.tutorialSteps[tutorialStep].desc} />
                       </p>
                       <div className="tutorial-steps-nav">
                         <button
@@ -649,7 +716,7 @@ export const SetupWizard: React.FC<Props> = ({
                             style={{ minWidth: 30, padding: "4px 8px" }}
                             onClick={() => setTutorialStep(idx)}
                           >
-                            {idx + 1}
+                            <span className="ltr-token">{idx + 1}</span>
                           </button>
                         ))}
                         <button
@@ -666,25 +733,33 @@ export const SetupWizard: React.FC<Props> = ({
 
                   <div className="form-grid-2">
                     <div className="field">
-                      <label htmlFor="api-id">{t.wizard.step4.apiIdLabel}</label>
+                      <label htmlFor="api-id">
+                        <BidiText text={t.wizard.step4.apiIdLabel} />
+                      </label>
                       <input
                         id="api-id"
-                        className="input input-ltr mono"
+                        className={`input input-ltr mono ${wiz.api_id && !apiIdValid ? "is-invalid" : ""}`}
                         inputMode="numeric"
                         placeholder="12345678"
                         value={wiz.api_id}
                         onChange={(e) => updateWiz("api_id", e.target.value.replace(/\s+/g, ""))}
                       />
-                      {wiz.api_id && !apiIdValid && <div className="field-error">{t.wizard.step4.apiIdError}</div>}
+                      {wiz.api_id && !apiIdValid && (
+                        <div className="field-error">
+                          <BidiText text={t.wizard.step4.apiIdError} />
+                        </div>
+                      )}
                     </div>
 
                     <div className="field">
-                      <label htmlFor="api-hash">{t.wizard.step4.apiHashLabel}</label>
+                      <label htmlFor="api-hash">
+                        <BidiText text={t.wizard.step4.apiHashLabel} />
+                      </label>
                       <div className="input-group">
                         <input
                           id="api-hash"
                           type={showApiHash ? "text" : "password"}
-                          className="input input-ltr mono"
+                          className={`input input-ltr mono ${apiHash && !apiHashValid ? "is-invalid" : ""}`}
                           placeholder="0123456789abcdef0123456789abcdef"
                           value={apiHash}
                           onChange={(e) => setApiHash(e.target.value.trim())}
@@ -693,20 +768,26 @@ export const SetupWizard: React.FC<Props> = ({
                           type="button"
                           className="btn btn-icon"
                           onClick={() => setShowApiHash((v) => !v)}
-                          aria-label="Toggle visibility"
+                          aria-label="Toggle API hash visibility"
                         >
                           {showApiHash ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
-                      {apiHash && !apiHashValid && <div className="field-error">{t.wizard.step4.apiHashError}</div>}
+                      {apiHash && !apiHashValid && (
+                        <div className="field-error">
+                          <BidiText text={t.wizard.step4.apiHashError} />
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="alert alert-danger" style={{ color: "var(--text-primary)" }}>
+                  <div className="alert alert-danger">
                     <AlertTriangle size={17} style={{ color: "var(--danger)", flexShrink: 0, marginTop: 2 }} />
                     <div>
-                      <strong style={{ color: "var(--danger)" }}>{t.wizard.step4.warningTitle}: </strong>
-                      {t.wizard.step4.warningBody}
+                      <strong style={{ color: "var(--danger)" }}>
+                        <BidiText text={t.wizard.step4.warningTitle} />:{" "}
+                      </strong>
+                      <BidiText text={t.wizard.step4.warningBody} />
                     </div>
                   </div>
 
@@ -723,7 +804,9 @@ export const SetupWizard: React.FC<Props> = ({
                       <div className="accordion-body">
                         <ul>
                           {t.wizard.step4.troubleshooting.map((tip, i) => (
-                            <li key={i}>{tip}</li>
+                            <li key={i}>
+                              <BidiText text={tip} />
+                            </li>
                           ))}
                         </ul>
                       </div>
@@ -739,7 +822,9 @@ export const SetupWizard: React.FC<Props> = ({
             <>
               <div>
                 <h1 className="wizard-title">{t.wizard.step5.title}</h1>
-                <p className="wizard-subtitle">{t.wizard.step5.subtitle}</p>
+                <p className="wizard-subtitle">
+                  <BidiText text={t.wizard.step5.subtitle} />
+                </p>
               </div>
 
               {authUser ? (
@@ -796,7 +881,9 @@ export const SetupWizard: React.FC<Props> = ({
 
                   {twoFactorNeeded && (
                     <div className="field">
-                      <label htmlFor="tg-2fa">{t.wizard.step5.passwordLabel}</label>
+                      <label htmlFor="tg-2fa">
+                        <BidiText text={t.wizard.step5.passwordLabel} />
+                      </label>
                       {twoFactorHint && (
                         <div className="field-hint">
                           {t.wizard.step5.hintPrefix} <span className="ltr-token">{twoFactorHint}</span>
@@ -815,7 +902,7 @@ export const SetupWizard: React.FC<Props> = ({
                           type="button"
                           className="btn btn-icon"
                           onClick={() => setShowTwoFactor((v) => !v)}
-                          aria-label="Toggle password"
+                          aria-label="Toggle password visibility"
                         >
                           {showTwoFactor ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
@@ -826,12 +913,14 @@ export const SetupWizard: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div className="alert alert-info" style={{ fontSize: 12.5 }}>
+                  <div className="alert alert-info">
                     <Lock size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                     <div>
-                      <div>{t.wizard.step5.noSecretsSavedNote}</div>
+                      <BidiText text={t.wizard.step5.noSecretsSavedNote} />
                       {!("__TAURI_INTERNALS__" in window) && (
-                        <div style={{ marginTop: 4, fontWeight: 600 }}>{t.wizard.step5.demoHint}</div>
+                        <div style={{ marginTop: 4, fontWeight: 600 }}>
+                          <BidiText text={t.wizard.step5.demoHint} />
+                        </div>
                       )}
                     </div>
                   </div>
@@ -928,7 +1017,9 @@ export const SetupWizard: React.FC<Props> = ({
                     style={{ marginTop: 4 }}
                   />
                   <div>
-                    <strong>{t.wizard.step6.encryptToggle}</strong>
+                    <strong>
+                      <BidiText text={t.wizard.step6.encryptToggle} />
+                    </strong>
                     <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{t.wizard.step6.encryptDesc}</div>
                   </div>
                 </label>
@@ -978,20 +1069,24 @@ export const SetupWizard: React.FC<Props> = ({
               <p className="wizard-subtitle" style={{ maxWidth: 460 }}>{t.wizard.step7.subtitle}</p>
               <div className="subtle-panel" style={{ width: "100%", maxWidth: 440, textAlign: "start", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div>
-                  <div className="stat-label">{t.wizard.step7.summaryDrive}</div>
-                  <div className="stat-value ltr-token">{wiz.drive_letter} {wiz.drive_name}</div>
+                  <div className="kpi-label">{t.wizard.step7.summaryDrive}</div>
+                  <div style={{ fontWeight: 700 }} className="ltr-token">{wiz.drive_letter} {wiz.drive_name}</div>
                 </div>
                 <div>
-                  <div className="stat-label">{t.wizard.step7.summaryAccount}</div>
-                  <div className="stat-value ltr-token">{authUser?.username ? `@${authUser.username}` : wiz.phone_number}</div>
+                  <div className="kpi-label">{t.wizard.step7.summaryAccount}</div>
+                  <div style={{ fontWeight: 700 }} className="ltr-token">
+                    {authUser?.username ? `@${authUser.username}` : wiz.phone_number}
+                  </div>
                 </div>
                 <div>
-                  <div className="stat-label">{t.wizard.step7.summaryProxy}</div>
-                  <div className="stat-value ltr-token">{wiz.proxy_mode === "socks5" ? `SOCKS5 (${wiz.proxy_host}:${wiz.proxy_port})` : t.common.none}</div>
+                  <div className="kpi-label">{t.wizard.step7.summaryProxy}</div>
+                  <div style={{ fontWeight: 700 }} className="ltr-token">
+                    {wiz.proxy_mode === "socks5" ? `SOCKS5 (${wiz.proxy_host}:${wiz.proxy_port})` : t.common.none}
+                  </div>
                 </div>
                 <div>
-                  <div className="stat-label">{t.wizard.step7.summaryEncryption}</div>
-                  <div className="stat-value">{wiz.enable_encryption ? t.common.enabled : t.common.disabled}</div>
+                  <div className="kpi-label">{t.wizard.step7.summaryEncryption}</div>
+                  <div style={{ fontWeight: 700 }}>{wiz.enable_encryption ? t.common.enabled : t.common.disabled}</div>
                 </div>
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
@@ -1007,8 +1102,8 @@ export const SetupWizard: React.FC<Props> = ({
 
           {error && (
             <div className="alert alert-danger" role="alert">
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-              <span>{error}</span>
+              <AlertTriangle size={16} style={{ color: "var(--danger)", flexShrink: 0, marginTop: 2 }} />
+              <BidiText text={error} />
             </div>
           )}
         </main>
@@ -1016,14 +1111,14 @@ export const SetupWizard: React.FC<Props> = ({
         {step < 7 && (
           <footer className="wizard-footer">
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn" onClick={() => (step > 1 ? goStep(step - 1) : onCancel?.())} disabled={step === 1 && !onCancel}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => (step > 1 ? goStep(step - 1) : onCancel?.())}
+                disabled={step === 1 && !onCancel}
+              >
                 <BackIcon size={15} /> {t.common.back}
               </button>
-              {onCancel && (
-                <button type="button" className="btn btn-ghost" onClick={onCancel}>
-                  {t.common.cancel}
-                </button>
-              )}
             </div>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={handleNext}>
               {busy ? t.common.loading : step === 6 ? t.common.finish : t.common.next}

@@ -1,20 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
   <defs>
-    <linearGradient id="bg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0E8AE0"/>
-      <stop offset="1" stop-color="#005A9E"/>
+    <linearGradient id="td-bg" x1="28" y1="16" x2="228" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#29B6F6"/>
+      <stop offset="0.48" stop-color="#0277BD"/>
+      <stop offset="1" stop-color="#004C8C"/>
     </linearGradient>
-    <linearGradient id="drive" x1="24" y1="68" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+    <linearGradient id="td-shine" x1="128" y1="14" x2="128" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="td-plane" x1="60" y1="54" x2="196" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3F2FD"/>
+    </linearGradient>
+    <linearGradient id="td-tray" x1="44" y1="158" x2="212" y2="214" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.98"/>
-      <stop offset="1" stop-color="#DCECF9" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#CFE6FA" stop-opacity="0.96"/>
     </linearGradient>
+    <linearGradient id="td-tray-edge" x1="128" y1="158" x2="128" y2="214" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#9AC8EE" stop-opacity="0.5"/>
+    </linearGradient>
+    <filter id="td-shadow" x="16" y="34" width="224" height="196" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#001D38" flood-opacity="0.28"/>
+    </filter>
   </defs>
-  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)"/>
-  <!-- Paper plane / cloud arrow -->
-  <path d="M90.5 31.2L31.8 53.6c-3.9 1.5-3.8 7 0.2 8.3l15.4 4.9 6 18.6c0.8 2.5 3.9 3.2 5.7 1.3l8.9-9.1 15.1 11.1c2.7 2 6.6 0.6 7.3-2.7l7.5-49.2c0.6-3.7-3-6.7-7.4-5.6z" fill="#FFFFFF" fill-opacity="0.96"/>
-  <path d="M47.4 66.8L83.2 42.1 54.6 72.9l-1.1 11.4-6.1-17.5z" fill="#0067C0" fill-opacity="0.45"/>
-  <!-- Drive tray base -->
-  <rect x="24" y="84" width="80" height="22" rx="7" fill="url(#drive)"/>
-  <circle cx="91" cy="95" r="3.5" fill="#0067C0"/>
-  <rect x="34" y="92.5" width="32" height="5" rx="2.5" fill="#0067C0" fill-opacity="0.32"/>
+  <!-- Fluent rounded squircle -->
+  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#td-bg)"/>
+  <rect x="12" y="12" width="232" height="232" rx="56" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2.5"/>
+  <path d="M68 14h120c28.7 0 52 23.3 52 52v14c0 20-48 44-112 44S16 100 16 80V66c0-28.7 23.3-52 52-52z" fill="url(#td-shine)"/>
+
+  <g filter="url(#td-shadow)">
+    <!-- Paper plane glyph -->
+    <path d="M185.6 56.8 63.4 103.6c-7.6 2.9-7.4 13.7.4 16.3l31.4 10.4 11.7 36.4c1.6 4.9 7.8 6.2 11.3 2.5l18.2-19.2 31.1 22.8c5.5 4 13.3 1.1 14.8-5.5l15.9-98.3c1.3-7.7-6-13.9-12.6-12.2Z" fill="url(#td-plane)"/>
+    <path d="M95.2 130.3 171 78.2l-59.4 64.5-2.6 22.7-13.8-35.1Z" fill="#0277BD" fill-opacity="0.34"/>
+    <path d="M111.6 142.7 136.4 150l-18.2 19.2-9.2-3.8 2.6-22.7Z" fill="#01579B" fill-opacity="0.26"/>
+
+    <!-- Solid cloud drive bay -->
+    <rect x="44" y="160" width="168" height="50" rx="16" fill="url(#td-tray)" stroke="url(#td-tray-edge)" stroke-width="2"/>
+    <rect x="64" y="180" width="68" height="10" rx="5" fill="#0277BD" fill-opacity="0.24"/>
+    <rect x="64" y="180" width="42" height="10" rx="5" fill="#0277BD" fill-opacity="0.72"/>
+    <circle cx="170" cy="185" r="7" fill="#10B981"/>
+    <circle cx="170" cy="185" r="3.2" fill="#A7F3D0"/>
+    <circle cx="190" cy="185" r="4" fill="#0277BD" fill-opacity="0.28"/>
+  </g>
 </svg>

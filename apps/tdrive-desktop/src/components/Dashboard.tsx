@@ -10,12 +10,13 @@ import {
   Plus,
   Power,
   RefreshCw,
-  Shield,
+  Settings,
   Trash2,
   Unlock,
 } from "lucide-react";
 import type { AccountStatus, AccountSummary, AppLanguage } from "../types";
 import { formatBytes, getTranslations } from "../i18n";
+import { BidiText } from "./BidiText";
 
 interface Props {
   lang: AppLanguage;
@@ -43,6 +44,7 @@ export const Dashboard: React.FC<Props> = ({
   onUnlock,
 }) => {
   const t = getTranslations(lang);
+  const [settingsTarget, setSettingsTarget] = useState<AccountSummary | null>(null);
   const [renameTarget, setRenameTarget] = useState<AccountSummary | null>(null);
   const [letterTarget, setLetterTarget] = useState<AccountSummary | null>(null);
   const [logoutTarget, setLogoutTarget] = useState<AccountSummary | null>(null);
@@ -51,12 +53,18 @@ export const Dashboard: React.FC<Props> = ({
   const [inputVal, setInputVal] = useState("");
   const [modalErr, setModalErr] = useState<string | null>(null);
 
+  const mountedCount = accounts.filter((a) => a.status === "mounted" || a.status === "syncing").length;
+  const totalActiveTransfers = accounts.reduce((acc, a) => acc + a.usage.active_transfers, 0);
+  const totalCacheUsed = accounts.reduce((acc, a) => acc + a.usage.cache_used_bytes, 0);
+
   const renderStatus = (status: AccountStatus) => {
     if (typeof status === "object" && "flood_wait" in status) {
       return (
         <span className="status-pill status-warning">
           <span className="status-dot" />
-          {t.dashboard.status.flood_wait.replace("{secs}", String(status.flood_wait.retry_after_secs))}
+          <BidiText
+            text={t.dashboard.status.flood_wait.replace("{secs}", String(status.flood_wait.retry_after_secs))}
+          />
         </span>
       );
     }
@@ -79,35 +87,55 @@ export const Dashboard: React.FC<Props> = ({
   };
 
   return (
-    <div>
+    <div className="anim-enter">
       <div className="page-header">
         <div>
           <h1 className="page-title">{t.dashboard.title}</h1>
-          <p className="page-desc">{t.dashboard.subtitle}</p>
+          <p className="page-desc">
+            <BidiText text={t.dashboard.subtitle} />
+          </p>
         </div>
         <button className="btn btn-primary" onClick={onAddAccount}>
           <Plus size={16} /> {t.nav.addAccount}
         </button>
       </div>
 
-      {accounts.length > 1 && (
-        <div className="alert alert-info" style={{ marginBottom: 16 }}>
-          <Shield size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <span>{t.dashboard.isolationNote}</span>
+      {accounts.length > 0 && (
+        <div className="kpi-strip">
+          <div className="kpi-card">
+            <div className="kpi-label">{t.dashboard.kpiDrives}</div>
+            <div className="kpi-value ltr-token">{accounts.length}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t.dashboard.kpiMounted}</div>
+            <div className="kpi-value ltr-token">{mountedCount}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t.dashboard.kpiTransfers}</div>
+            <div className="kpi-value ltr-token">{totalActiveTransfers}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t.dashboard.kpiCache}</div>
+            <div className="kpi-value ltr-token">{formatBytes(totalCacheUsed)}</div>
+          </div>
         </div>
       )}
 
       {accounts.length === 0 ? (
-        <div className="surface-card" style={{ textAlign: "center", padding: "48px 24px" }}>
-          <HardDrive size={36} style={{ color: "var(--accent)", marginBottom: 10 }} />
-          <h2 style={{ margin: "0 0 6px" }}>{t.dashboard.emptyTitle}</h2>
-          <p style={{ color: "var(--text-secondary)", margin: "0 0 18px" }}>{t.dashboard.emptyDesc}</p>
+        <div className="state-card">
+          <div className="state-icon-wrap">
+            <HardDrive size={26} />
+          </div>
+          <h2 style={{ margin: 0, fontSize: "var(--text-lg)" }}>{t.dashboard.emptyTitle}</h2>
+          <p style={{ margin: 0, maxWidth: 420, color: "var(--text-secondary)" }}>
+            <BidiText text={t.dashboard.emptyDesc} />
+          </p>
           <button className="btn btn-primary" onClick={onAddAccount}>
             <Plus size={16} /> {t.nav.addAccount}
           </button>
         </div>
       ) : (
-        <div className="accounts-list">
+        <div className="drives-grid">
           {accounts.map((acc) => {
             const cachePct =
               acc.usage.cache_max_bytes > 0
@@ -115,63 +143,74 @@ export const Dashboard: React.FC<Props> = ({
                 : 0;
             const isMounted = acc.status === "mounted" || acc.status === "syncing";
             return (
-              <section className="surface-card account-card" key={acc.id} aria-label={`${acc.drive_letter} ${acc.display_name}`}>
-                <div className="account-top">
-                  <div className="drive-badge">{acc.drive_letter}</div>
-                  <div className="account-meta">
-                    <div className="account-name-row">
-                      <h2 className="account-name">{acc.display_name}</h2>
+              <section
+                className="surface-card drive-card"
+                key={acc.id}
+                aria-label={`${acc.drive_letter} ${acc.display_name}`}
+              >
+                <div className="drive-card-head">
+                  <div className="drive-letter-tile">{acc.drive_letter}</div>
+                  <div className="drive-card-info">
+                    <div className="drive-title-row">
+                      <h2 className="drive-name">{acc.display_name}</h2>
                       {renderStatus(acc.status)}
-                      {acc.encryption_enabled && (
-                        <span className="status-pill status-connecting">
-                          <Lock size={12} /> {t.dashboard.encryptedBadge}
-                        </span>
-                      )}
-                      {acc.proxy.mode === "socks5" && (
-                        <span className="status-pill status-neutral ltr-token">{t.dashboard.proxyBadge}</span>
-                      )}
-                      <span className="status-pill status-neutral">
-                        {acc.is_premium ? t.dashboard.premiumBadge : t.dashboard.freeBadge}
-                      </span>
                     </div>
-                    <div className="account-sub">
+                    <div className="drive-sub">
                       {acc.username && <span className="ltr-token">@{acc.username}</span>}
                       {acc.phone_masked && <span className="ltr-token">{acc.phone_masked}</span>}
-                      <span className="ltr-token">
-                        api_id: {acc.api_id} ({acc.uses_shared_api_credentials ? t.dashboard.sharedApiBadge : t.dashboard.customApiBadge})
-                      </span>
                     </div>
                   </div>
                 </div>
 
+                <div className="chip-row">
+                  {acc.encryption_enabled && (
+                    <span className="chip">
+                      <Lock size={11} /> {t.dashboard.encryptedBadge}
+                    </span>
+                  )}
+                  {acc.proxy.mode === "socks5" && (
+                    <span className="chip ltr-token">{t.dashboard.proxyBadge}</span>
+                  )}
+                  <span className="chip">
+                    <BidiText text={acc.is_premium ? t.dashboard.premiumBadge : t.dashboard.freeBadge} />
+                  </span>
+                  {acc.usage.active_transfers > 0 && (
+                    <span className="chip" style={{ color: "var(--accent)", borderColor: "var(--accent-border)" }}>
+                      <span className="ltr-token">{acc.usage.active_transfers}</span> {t.dashboard.transfersShort}
+                    </span>
+                  )}
+                </div>
+
                 {acc.last_error && (
-                  <div className="alert alert-warning" style={{ padding: "9px 12px" }}>
-                    <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span dir="auto">{acc.last_error}</span>
+                  <div className="alert alert-warning" style={{ padding: "8px 11px", fontSize: "var(--text-xs)" }}>
+                    <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span dir="auto" style={{ flex: 1, unicodeBidi: "isolate", textAlign: "start" }}>
+                      {acc.last_error}
+                    </span>
                   </div>
                 )}
 
-                <div className="account-stats">
-                  <div className="stat-tile">
-                    <div className="stat-label">{t.dashboard.files} / {t.dashboard.folders}</div>
-                    <div className="stat-value ltr-token">
-                      {acc.usage.file_count} / {acc.usage.folder_count} ({formatBytes(acc.usage.total_logical_bytes)})
+                <div className="drive-usage-grid">
+                  <div className="usage-box">
+                    <div className="kpi-label">{t.dashboard.storageLabel}</div>
+                    <div style={{ fontWeight: 700, fontSize: "var(--text-base)", marginTop: 2 }}>
+                      <span className="ltr-token">{formatBytes(acc.usage.total_logical_bytes)}</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                      <span className="ltr-token">{acc.usage.file_count}</span> {t.dashboard.filesShort} ·{" "}
+                      <span className="ltr-token">{acc.usage.inbox_count}</span>{" "}
+                      <span className="ltr-token">{t.dashboard.inboxShort}</span>
                     </div>
                   </div>
-                  <div className="stat-tile">
-                    <div className="stat-label">{t.dashboard.inbox}</div>
-                    <div className="stat-value ltr-token">{acc.usage.inbox_count}</div>
-                  </div>
-                  <div className="stat-tile">
-                    <div className="stat-label">{t.dashboard.transfersLabel}</div>
-                    <div className="stat-value ltr-token">{acc.usage.active_transfers}</div>
-                  </div>
-                  <div className="stat-tile">
-                    <div className="stat-label">
+
+                  <div className="usage-box">
+                    <div className="kpi-label">
                       {t.dashboard.cacheUsage} (<span className="ltr-token">{cachePct}%</span>)
                     </div>
-                    <div className="stat-value ltr-token" style={{ fontSize: 13 }}>
-                      {formatBytes(acc.usage.cache_used_bytes)} / {formatBytes(acc.usage.cache_max_bytes)}
+                    <div style={{ fontWeight: 650, fontSize: "var(--text-sm)", marginTop: 2 }}>
+                      <span className="ltr-token">
+                        {formatBytes(acc.usage.cache_used_bytes)} / {formatBytes(acc.usage.cache_max_bytes)}
+                      </span>
                     </div>
                     <div className="progress-track" style={{ marginTop: 6 }}>
                       <div className="progress-fill" style={{ width: `${cachePct}%` }} />
@@ -179,7 +218,7 @@ export const Dashboard: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="account-actions">
+                <div className="drive-card-actions">
                   {isMounted ? (
                     <>
                       <button className="btn btn-sm btn-primary" onClick={() => onAction(acc.id, "open")}>
@@ -198,69 +237,13 @@ export const Dashboard: React.FC<Props> = ({
                       <Power size={14} /> {t.dashboard.mount}
                     </button>
                   )}
-
-                  <button className="btn btn-sm" onClick={() => onAction(acc.id, "sync")}>
-                    <FolderSync size={14} /> {t.dashboard.syncNow}
-                  </button>
-                  <button className="btn btn-sm" onClick={() => onAction(acc.id, "rebuild")}>
-                    <RefreshCw size={14} /> {t.dashboard.rebuildIndex}
-                  </button>
+                  <div className="spacer" />
                   <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setInputVal(acc.display_name);
-                      setModalErr(null);
-                      setRenameTarget(acc);
-                    }}
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setSettingsTarget(acc)}
+                    aria-label={`${t.dashboard.driveSettings} ${acc.display_name}`}
                   >
-                    <Edit3 size={14} /> {t.dashboard.rename}
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setInputVal(acc.drive_letter);
-                      setModalErr(null);
-                      setLetterTarget(acc);
-                    }}
-                  >
-                    <HardDrive size={14} /> {t.dashboard.changeLetter}
-                  </button>
-
-                  {acc.encryption_enabled &&
-                    (acc.vault_unlocked ? (
-                      <button className="btn btn-sm" onClick={() => onAction(acc.id, "lock")}>
-                        <Lock size={14} /> {t.dashboard.lockVault}
-                      </button>
-                    ) : (
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setInputVal("");
-                          setModalErr(null);
-                          setUnlockTarget(acc);
-                        }}
-                      >
-                        <Unlock size={14} /> {t.dashboard.unlockVault}
-                      </button>
-                    ))}
-
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setModalErr(null);
-                      setLogoutTarget(acc);
-                    }}
-                  >
-                    <LogOut size={14} /> {t.dashboard.logout}
-                  </button>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={() => {
-                      setModalErr(null);
-                      setRemoveTarget(acc);
-                    }}
-                  >
-                    <Trash2 size={14} /> {t.dashboard.remove}
+                    <Settings size={14} /> {t.dashboard.driveSettings}
                   </button>
                 </div>
               </section>
@@ -269,22 +252,142 @@ export const Dashboard: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Drive Settings Modal */}
+      {settingsTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => e.target === e.currentTarget && setSettingsTarget(null)}
+        >
+          <div className="modal-card anim-enter">
+            <h3 className="modal-title">
+              {t.dashboard.settingsTitle.replace("{name}", `${settingsTarget.drive_letter} ${settingsTarget.display_name}`)}
+            </h3>
+            <div className="subtle-panel" style={{ fontSize: "var(--text-sm)", display: "flex", flexDirection: "column", gap: 4 }}>
+              <div>
+                <span className="ltr-token mono">api_id: {settingsTarget.api_id}</span>{" "}
+                <span className="chip">{settingsTarget.uses_shared_api_credentials ? t.dashboard.sharedApiBadge : t.dashboard.customApiBadge}</span>
+              </div>
+              <div className="ltr-token mono" style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                {settingsTarget.cache_dir}
+              </div>
+            </div>
+
+            <div className="settings-action-grid">
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  const target = settingsTarget;
+                  setSettingsTarget(null);
+                  setInputVal(target.display_name);
+                  setModalErr(null);
+                  setRenameTarget(target);
+                }}
+              >
+                <Edit3 size={14} /> {t.dashboard.rename}
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  const target = settingsTarget;
+                  setSettingsTarget(null);
+                  setInputVal(target.drive_letter);
+                  setModalErr(null);
+                  setLetterTarget(target);
+                }}
+              >
+                <HardDrive size={14} /> {t.dashboard.changeLetter}
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  onAction(settingsTarget.id, "sync");
+                  setSettingsTarget(null);
+                }}
+              >
+                <FolderSync size={14} /> {t.dashboard.syncNow}
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  onAction(settingsTarget.id, "rebuild");
+                  setSettingsTarget(null);
+                }}
+              >
+                <RefreshCw size={14} /> {t.dashboard.rebuildIndex}
+              </button>
+              {settingsTarget.encryption_enabled &&
+                (settingsTarget.vault_unlocked ? (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      onAction(settingsTarget.id, "lock");
+                      setSettingsTarget(null);
+                    }}
+                  >
+                    <Lock size={14} /> {t.dashboard.lockVault}
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const target = settingsTarget;
+                      setSettingsTarget(null);
+                      setInputVal("");
+                      setModalErr(null);
+                      setUnlockTarget(target);
+                    }}
+                  >
+                    <Unlock size={14} /> {t.dashboard.unlockVault}
+                  </button>
+                ))}
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 12 }}>
+              <div className="kpi-label" style={{ marginBottom: 8 }}>{t.dashboard.dangerZone}</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const target = settingsTarget;
+                    setSettingsTarget(null);
+                    setLogoutTarget(target);
+                  }}
+                >
+                  <LogOut size={14} /> {t.dashboard.logout}
+                </button>
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    const target = settingsTarget;
+                    setSettingsTarget(null);
+                    setRemoveTarget(target);
+                  }}
+                >
+                  <Trash2 size={14} /> {t.dashboard.remove}
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setSettingsTarget(null)}>
+                {t.common.close}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Rename Modal */}
       {renameTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
+          <div className="modal-card anim-enter">
             <h3 className="modal-title">{t.dashboard.renameTitle}</h3>
-            <input
-              className="input"
-              value={inputVal}
-              autoFocus
-              onChange={(e) => setInputVal(e.target.value)}
-            />
+            <input className="input" value={inputVal} autoFocus onChange={(e) => setInputVal(e.target.value)} />
             {modalErr && <div className="field-error">{modalErr}</div>}
             <div className="modal-actions">
-              <button className="btn" onClick={() => setRenameTarget(null)}>
-                {t.common.cancel}
-              </button>
+              <button className="btn" onClick={() => setRenameTarget(null)}>{t.common.cancel}</button>
               <button
                 className="btn btn-primary"
                 onClick={async () => {
@@ -306,13 +409,9 @@ export const Dashboard: React.FC<Props> = ({
       {/* Change Letter Modal */}
       {letterTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
+          <div className="modal-card anim-enter">
             <h3 className="modal-title">{t.dashboard.changeLetterTitle}</h3>
-            <select
-              className="select input-ltr"
-              value={inputVal}
-              onChange={(e) => setInputVal(e.target.value)}
-            >
+            <select className="select input-ltr" value={inputVal} onChange={(e) => setInputVal(e.target.value)}>
               {DRIVE_LETTERS.map((dl) => {
                 const usedBy = accounts.find((a) => a.id !== letterTarget.id && a.drive_letter.toUpperCase() === dl);
                 return (
@@ -324,9 +423,7 @@ export const Dashboard: React.FC<Props> = ({
             </select>
             {modalErr && <div className="field-error">{modalErr}</div>}
             <div className="modal-actions">
-              <button className="btn" onClick={() => setLetterTarget(null)}>
-                {t.common.cancel}
-              </button>
+              <button className="btn" onClick={() => setLetterTarget(null)}>{t.common.cancel}</button>
               <button
                 className="btn btn-primary"
                 onClick={async () => {
@@ -348,7 +445,7 @@ export const Dashboard: React.FC<Props> = ({
       {/* Unlock Vault Modal */}
       {unlockTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
+          <div className="modal-card anim-enter">
             <h3 className="modal-title">{t.dashboard.unlockTitle}</h3>
             <div className="field">
               <label>{t.dashboard.passphraseLabel}</label>
@@ -362,9 +459,7 @@ export const Dashboard: React.FC<Props> = ({
             </div>
             {modalErr && <div className="field-error">{modalErr}</div>}
             <div className="modal-actions">
-              <button className="btn" onClick={() => setUnlockTarget(null)}>
-                {t.common.cancel}
-              </button>
+              <button className="btn" onClick={() => setUnlockTarget(null)}>{t.common.cancel}</button>
               <button
                 className="btn btn-primary"
                 onClick={async () => {
@@ -383,16 +478,16 @@ export const Dashboard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Logout Confirm Modal */}
+      {/* Logout Confirm */}
       {logoutTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
+          <div className="modal-card anim-enter">
             <h3 className="modal-title">{t.dashboard.logoutTitle.replace("{name}", logoutTarget.display_name)}</h3>
-            <p style={{ margin: 0, color: "var(--text-secondary)" }}>{t.dashboard.logoutBody}</p>
+            <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+              <BidiText text={t.dashboard.logoutBody} />
+            </p>
             <div className="modal-actions">
-              <button className="btn" onClick={() => setLogoutTarget(null)}>
-                {t.common.cancel}
-              </button>
+              <button className="btn" onClick={() => setLogoutTarget(null)}>{t.common.cancel}</button>
               <button
                 className="btn btn-danger"
                 onClick={() => {
@@ -407,12 +502,14 @@ export const Dashboard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Remove Account Confirm Modal */}
+      {/* Remove Account Confirm */}
       {removeTarget && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
+          <div className="modal-card anim-enter">
             <h3 className="modal-title">{t.dashboard.removeTitle.replace("{name}", removeTarget.display_name)}</h3>
-            <p style={{ margin: 0, color: "var(--text-secondary)" }}>{t.dashboard.removeBody}</p>
+            <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+              <BidiText text={t.dashboard.removeBody} />
+            </p>
             {removeTarget.usage.unfinished_uploads > 0 && (
               <div className="alert alert-warning">
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -425,9 +522,7 @@ export const Dashboard: React.FC<Props> = ({
               </div>
             )}
             <div className="modal-actions">
-              <button className="btn" onClick={() => setRemoveTarget(null)}>
-                {t.common.cancel}
-              </button>
+              <button className="btn" onClick={() => setRemoveTarget(null)}>{t.common.cancel}</button>
               <button
                 className="btn btn-danger"
                 onClick={() => {

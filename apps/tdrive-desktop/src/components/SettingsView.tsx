@@ -2,6 +2,7 @@ import React from "react";
 import { CheckCircle2, ExternalLink, Info, KeyRound, ShieldAlert, Trash2 } from "lucide-react";
 import type { AppLanguage, AppSnapshot, AppTheme } from "../types";
 import { getTranslations } from "../i18n";
+import { BidiText } from "./BidiText";
 
 interface Props {
   snapshot: AppSnapshot;
@@ -21,16 +22,18 @@ export const SettingsView: React.FC<Props> = ({
   const t = getTranslations(snapshot.language);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="anim-enter" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="page-header" style={{ marginBottom: 4 }}>
         <div>
           <h1 className="page-title">{t.settings.title}</h1>
-          <p className="page-desc">{t.settings.subtitle}</p>
+          <p className="page-desc">
+            <BidiText text={t.settings.subtitle} />
+          </p>
         </div>
       </div>
 
-      <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>{t.settings.generalHeading}</h2>
+      <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <h2 style={{ margin: 0, fontSize: "var(--text-md)" }}>{t.settings.generalHeading}</h2>
         <div className="form-grid-2">
           <div className="field">
             <label htmlFor="pref-lang">{t.settings.language}</label>
@@ -69,7 +72,7 @@ export const SettingsView: React.FC<Props> = ({
             alignItems: "flex-start",
             gap: 10,
             cursor: "pointer",
-            paddingTop: 6,
+            paddingTop: 10,
             borderTop: "1px solid var(--border-subtle)",
           }}
         >
@@ -81,25 +84,29 @@ export const SettingsView: React.FC<Props> = ({
           />
           <div>
             <div style={{ fontWeight: 600 }}>{t.settings.autostart}</div>
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{t.settings.autostartDesc}</div>
+            <div style={{ fontSize: "var(--text-sm)", color: "var(--text-secondary)" }}>
+              {t.settings.autostartDesc}
+            </div>
           </div>
         </label>
       </div>
 
       <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          <h2 style={{ margin: 0, fontSize: 16 }}>{t.settings.winfspHeading}</h2>
+          <h2 style={{ margin: 0, fontSize: "var(--text-md)" }}>
+            <BidiText text={t.settings.winfspHeading} />
+          </h2>
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn btn-sm" onClick={onRecheckWinFsp}>
               {t.wizard.step2.recheckBtn}
             </button>
             <button className="btn btn-sm btn-primary" onClick={() => onOpenExternal(snapshot.winfsp.download_url)}>
-              <ExternalLink size={14} /> {t.wizard.step2.downloadBtn}
+              <ExternalLink size={14} /> <BidiText text={t.wizard.step2.downloadBtn} />
             </button>
           </div>
         </div>
         <div className={`alert ${snapshot.winfsp.installed ? "alert-success" : "alert-info"}`}>
-          {snapshot.winfsp.installed ? <CheckCircle2 size={16} /> : <Info size={16} />}
+          {snapshot.winfsp.installed ? <CheckCircle2 size={16} /> : <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />}
           <div>
             <div dir="auto">{snapshot.winfsp.message}</div>
             {snapshot.winfsp.install_dir && (
@@ -114,7 +121,9 @@ export const SettingsView: React.FC<Props> = ({
       <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <KeyRound size={17} />
-          <h2 style={{ margin: 0, fontSize: 16 }}>{t.settings.apiHeading}</h2>
+          <h2 style={{ margin: 0, fontSize: "var(--text-md)" }}>
+            <BidiText text={t.settings.apiHeading} />
+          </h2>
         </div>
         {snapshot.saved_api.configured ? (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
@@ -125,28 +134,36 @@ export const SettingsView: React.FC<Props> = ({
                 </span>
                 <span className="status-pill status-neutral ltr-token mono">api_hash: ••••••••</span>
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 4 }}>{t.settings.apiSavedDesc}</div>
+              <div style={{ fontSize: "var(--text-sm)", color: "var(--text-secondary)", marginTop: 4 }}>
+                <BidiText text={t.settings.apiSavedDesc} />
+              </div>
             </div>
             <button className="btn btn-sm btn-danger" onClick={onClearSavedApi}>
-              <Trash2 size={14} /> {t.settings.apiClearBtn}
+              <Trash2 size={14} /> <BidiText text={t.settings.apiClearBtn} />
             </button>
           </div>
         ) : (
-          <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{t.settings.apiNotSaved}</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: "var(--text-sm)" }}>
+            <BidiText text={t.settings.apiNotSaved} />
+          </div>
         )}
       </div>
 
       <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <ShieldAlert size={17} />
-          <h2 style={{ margin: 0, fontSize: 16 }}>{t.settings.aboutHeading}</h2>
+          <h2 style={{ margin: 0, fontSize: "var(--text-md)" }}>{t.settings.aboutHeading}</h2>
         </div>
-        <div className="alert alert-warning">{t.settings.aboutUnofficial}</div>
-        <div className="subtle-panel" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
-          <div>{t.settings.aboutBackup}</div>
-          <div>{t.settings.aboutSmartScreen}</div>
-          <div>{t.settings.aboutTelemetry}</div>
-          <div style={{ paddingTop: 6, borderTop: "1px solid var(--border-subtle)" }}>{t.settings.aboutLicense}</div>
+        <div className="alert alert-warning">
+          <BidiText text={t.settings.aboutUnofficial} />
+        </div>
+        <div className="subtle-panel" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--text-sm)", color: "var(--text-secondary)" }}>
+          <div><BidiText text={t.settings.aboutBackup} /></div>
+          <div><BidiText text={t.settings.aboutSmartScreen} /></div>
+          <div><BidiText text={t.settings.aboutTelemetry} /></div>
+          <div style={{ paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
+            <BidiText text={t.settings.aboutLicense} />
+          </div>
         </div>
       </div>
     </div>
