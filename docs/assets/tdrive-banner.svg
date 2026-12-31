@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="1280" height="340" role="img" aria-label="T-Drive — Mount Telegram Saved Messages as a Windows Cloud Drive">
+  <defs>
+    <linearGradient id="bn-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B192C"/>
+      <stop offset="52%" stop-color="#0D3B66"/>
+      <stop offset="100%" stop-color="#0A5C8A"/>
+    </linearGradient>
+    <radialGradient id="bn-glow" cx="22%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bn-cloud-back" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="bn-cloud-dome" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="55%" stop-color="#0078D4"/>
+      <stop offset="100%" stop-color="#004E8C"/>
+    </linearGradient>
+    <linearGradient id="bn-drive" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F6CBD"/>
+      <stop offset="55%" stop-color="#004E8C"/>
+      <stop offset="100%" stop-color="#0B7A96"/>
+    </linearGradient>
+    <pattern id="bn-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="340" rx="20" fill="url(#bn-bg)"/>
+  <rect width="1280" height="340" rx="20" fill="url(#bn-grid)"/>
+  <rect width="1280" height="340" rx="20" fill="url(#bn-glow)"/>
+  <rect x="1" y="1" width="1278" height="338" rx="19" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+
+  <!-- Concept B Monolith T-Cloud emblem -->
+  <g transform="translate(88, 60) scale(0.86)">
+    <path d="M66 154 C38 154 18 133 18 107 C18 85 34 66 56 63 C64 36 90 18 122 18 C158 18 188 43 194 76 C220 79 238 97 238 120 C238 140 220 154 196 154 Z" fill="url(#bn-cloud-back)"/>
+    <circle cx="132" cy="82" r="54" fill="url(#bn-cloud-dome)" fill-opacity="0.72"/>
+    <rect x="26" y="130" width="204" height="90" rx="30" fill="url(#bn-drive)"/>
+    <rect x="27.5" y="131.5" width="201" height="87" rx="28.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3"/>
+    <rect x="44" y="164" width="168" height="38" rx="15" fill="#FFFFFF" fill-opacity="0.12"/>
+    <circle cx="192" cy="183" r="8.5" fill="#2DD4BF"/>
+    <path d="M78 96 H178 A13 13 0 0 1 178 122 H141 V196 A13 13 0 0 1 115 196 V122 H78 A13 13 0 0 1 78 96 Z" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Wordmark & tagline -->
+  <text x="358" y="148" font-family="Segoe UI Variable Display, Segoe UI, system-ui, sans-serif" font-size="84" font-weight="700" fill="#FFFFFF" letter-spacing="-1.5">T-Drive</text>
+  <text x="362" y="198" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="25" font-weight="400" fill="#CBE7FF">Mount Telegram Saved Messages as a Windows 11 cloud drive</text>
+
+  <!-- Feature pills -->
+  <g font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-size="14" font-weight="600">
+    <rect x="362" y="232" width="152" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.2"/>
+    <text x="438" y="254" text-anchor="middle" fill="#E0F2FE">Offline Installer</text>
+
+    <rect x="526" y="232" width="136" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.2"/>
+    <text x="594" y="254" text-anchor="middle" fill="#E0F2FE">WinFsp Built-In</text>
+
+    <rect x="674" y="232" width="152" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.2"/>
+    <text x="750" y="254" text-anchor="middle" fill="#E0F2FE">Multi-Account</text>
+
+    <rect x="838" y="232" width="170" height="34" rx="17" fill="#2DD4BF" fill-opacity="0.18" stroke="#2DD4BF" stroke-opacity="0.45"/>
+    <text x="923" y="254" text-anchor="middle" fill="#99F6E4">E2EE · GPL-3.0</text>
+  </g>
+</svg>

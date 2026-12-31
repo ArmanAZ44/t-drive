@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="T-Drive Tray (Light Taskbar)">
+  <!-- Simplified high-contrast dark mark for light Windows 11 taskbars (16px optimized) -->
+  <path d="M8.5 18.5
+           C5 18.5 2.5 16 2.5 12.8
+           C2.5 9.8 4.6 7.5 7.5 7.1
+           C8.6 3.7 11.9 1.5 15.8 1.5
+           C20.3 1.5 24 4.7 24.7 8.9
+           C27.5 9.4 29.5 11.5 29.5 14.2
+           C29.5 16.7 27.3 18.5 24.2 18.5 Z"
+        fill="#1E293B"/>
+  <rect x="3.5" y="16" width="25" height="12.5" rx="4.5" fill="#0F172A"/>
+  <!-- High-contrast knocked-out T (crystal clear at 16x16) -->
+  <path d="M9.5 11
+           H22.5
+           A1.9 1.9 0 0 1 22.5 14.8
+           H17.9
+           V24.8
+           A1.9 1.9 0 0 1 14.1 24.8
+           V14.8
+           H9.5
+           A1.9 1.9 0 0 1 9.5 11 Z"
+        fill="#F8FAFC"/>
+  <circle cx="24" cy="22.3" r="1.7" fill="#0D9488"/>
+</svg>

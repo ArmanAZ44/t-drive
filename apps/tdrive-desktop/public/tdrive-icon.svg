@@ -1,47 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="T-Drive">
   <defs>
-    <linearGradient id="td-bg" x1="28" y1="16" x2="228" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#29B6F6"/>
-      <stop offset="0.48" stop-color="#0277BD"/>
-      <stop offset="1" stop-color="#004C8C"/>
+    <linearGradient id="td-cloud-back" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
     </linearGradient>
-    <linearGradient id="td-shine" x1="128" y1="14" x2="128" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="td-cloud-dome" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="55%" stop-color="#0078D4"/>
+      <stop offset="100%" stop-color="#004E8C"/>
     </linearGradient>
-    <linearGradient id="td-plane" x1="60" y1="54" x2="196" y2="148" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#E3F2FD"/>
+    <linearGradient id="td-drive" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F6CBD"/>
+      <stop offset="55%" stop-color="#004E8C"/>
+      <stop offset="100%" stop-color="#0B7A96"/>
     </linearGradient>
-    <linearGradient id="td-tray" x1="44" y1="158" x2="212" y2="214" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.98"/>
-      <stop offset="1" stop-color="#CFE6FA" stop-opacity="0.96"/>
+    <linearGradient id="td-t-glyph" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
     </linearGradient>
-    <linearGradient id="td-tray-edge" x1="128" y1="158" x2="128" y2="214" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
-      <stop offset="1" stop-color="#9AC8EE" stop-opacity="0.5"/>
-    </linearGradient>
-    <filter id="td-shadow" x="16" y="34" width="224" height="196" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#001D38" flood-opacity="0.28"/>
-    </filter>
   </defs>
-  <!-- Fluent rounded squircle -->
-  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#td-bg)"/>
-  <rect x="12" y="12" width="232" height="232" rx="56" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2.5"/>
-  <path d="M68 14h120c28.7 0 52 23.3 52 52v14c0 20-48 44-112 44S16 100 16 80V66c0-28.7 23.3-52 52-52z" fill="url(#td-shine)"/>
 
-  <g filter="url(#td-shadow)">
-    <!-- Paper plane glyph -->
-    <path d="M185.6 56.8 63.4 103.6c-7.6 2.9-7.4 13.7.4 16.3l31.4 10.4 11.7 36.4c1.6 4.9 7.8 6.2 11.3 2.5l18.2-19.2 31.1 22.8c5.5 4 13.3 1.1 14.8-5.5l15.9-98.3c1.3-7.7-6-13.9-12.6-12.2Z" fill="url(#td-plane)"/>
-    <path d="M95.2 130.3 171 78.2l-59.4 64.5-2.6 22.7-13.8-35.1Z" fill="#0277BD" fill-opacity="0.34"/>
-    <path d="M111.6 142.7 136.4 150l-18.2 19.2-9.2-3.8 2.6-22.7Z" fill="#01579B" fill-opacity="0.26"/>
+  <!-- Seamless layered Fluent 2 cloud -->
+  <path d="M66 154
+           C38 154 18 133 18 107
+           C18 85 34 66 56 63
+           C64 36 90 18 122 18
+           C158 18 188 43 194 76
+           C220 79 238 97 238 120
+           C238 140 220 154 196 154 Z"
+        fill="url(#td-cloud-back)"/>
 
-    <!-- Solid cloud drive bay -->
-    <rect x="44" y="160" width="168" height="50" rx="16" fill="url(#td-tray)" stroke="url(#td-tray-edge)" stroke-width="2"/>
-    <rect x="64" y="180" width="68" height="10" rx="5" fill="#0277BD" fill-opacity="0.24"/>
-    <rect x="64" y="180" width="42" height="10" rx="5" fill="#0277BD" fill-opacity="0.72"/>
-    <circle cx="170" cy="185" r="7" fill="#10B981"/>
-    <circle cx="170" cy="185" r="3.2" fill="#A7F3D0"/>
-    <circle cx="190" cy="185" r="4" fill="#0277BD" fill-opacity="0.28"/>
-  </g>
+  <!-- Upper depth dome -->
+  <circle cx="132" cy="82" r="54" fill="url(#td-cloud-dome)" fill-opacity="0.72"/>
+
+  <!-- Rounded drive dock base -->
+  <rect x="26" y="130" width="204" height="90" rx="30" fill="url(#td-drive)"/>
+  <rect x="27.5" y="131.5" width="201" height="87" rx="28.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3"/>
+
+  <!-- Recessed drive bay bevel -->
+  <rect x="44" y="164" width="168" height="38" rx="15" fill="#FFFFFF" fill-opacity="0.12"/>
+
+  <!-- Status LED indicator -->
+  <circle cx="192" cy="183" r="8.5" fill="#2DD4BF"/>
+  <circle cx="192" cy="183" r="3.5" fill="#FFFFFF" fill-opacity="0.9"/>
+
+  <!-- Bold, high-contrast "T" bridging cloud and drive (readable down to 16px) -->
+  <path d="M78 96
+           H178
+           A13 13 0 0 1 178 122
+           H141
+           V196
+           A13 13 0 0 1 115 196
+           V122
+           H78
+           A13 13 0 0 1 78 96 Z"
+        fill="url(#td-t-glyph)"/>
 </svg>
