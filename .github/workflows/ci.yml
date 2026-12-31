@@ -39,6 +39,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Install WinFsp (Windows)
+        if: matrix.os == 'windows-latest'
+        run: choco install winfsp -y --no-progress
       - name: Format check
         if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --all -- --check
@@ -65,3 +68,28 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+
+  windows-desktop-check:
+    name: Windows Tauri desktop build check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/tdrive-desktop/src-tauri -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/tdrive-desktop/package-lock.json
+      - name: Install WinFsp
+        run: choco install winfsp -y --no-progress
+      - name: Build frontend dist
+        working-directory: apps/tdrive-desktop
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+      - name: Check Tauri desktop crate on Windows
+        run: cargo check --manifest-path apps/tdrive-desktop/src-tauri/Cargo.toml
