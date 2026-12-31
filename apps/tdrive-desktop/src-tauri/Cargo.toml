@@ -8,6 +8,9 @@ description = "T-Drive Windows 10/11 desktop app (Tauri 2 + tray + multi-account
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 
+[target.'cfg(windows)'.build-dependencies]
+winfsp = { version = "0.13.3", default-features = false, features = ["delayload"] }
+
 [dependencies]
 chrono = { version = "0.4.46", features = ["serde"] }
 parking_lot = "0.12.4"

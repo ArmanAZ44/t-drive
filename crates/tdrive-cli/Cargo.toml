@@ -17,5 +17,8 @@ tdrive-core.workspace = true
 tdrive-fs.workspace = true
 tdrive-telegram.workspace = true
 tokio.workspace = true
-tracing.workspace = true
+tracing = { workspace = true }
 tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winfsp = { version = "0.13.3", default-features = false, features = ["delayload"] }
