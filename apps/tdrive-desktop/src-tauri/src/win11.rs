@@ -275,12 +275,13 @@ pub fn setup_snap_layout_support(window: &tauri::WebviewWindow) {
         use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
         use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, NULL_BRUSH};
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::HiDpi::GetDpiForWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetDpiForWindow,
-            GetParent, GetWindowLongPtrW, HTMAXBUTTON, IsZoomed, RegisterClassW, SW_SHOW,
-            SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
-            ShowWindow, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_SIZE, WNDCLASSW,
-            WS_CHILD, WS_CLIPSIBLINGS, WS_VISIBLE,
+            CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetParent,
+            GetWindowLongPtrW, HTMAXBUTTON, IsZoomed, RegisterClassW, SW_SHOW, SWP_ASYNCWINDOWPOS,
+            SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+            WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_SIZE, WNDCLASSW, WS_CHILD,
+            WS_CLIPSIBLINGS, WS_VISIBLE,
         };
         use windows::core::w;
 
