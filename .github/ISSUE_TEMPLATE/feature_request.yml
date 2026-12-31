@@ -1,0 +1,24 @@
+name: Feature Request
+description: Suggest an improvement for T-Drive
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy & Project Principles
+      options:
+        - label: This feature does not add telemetry, analytics, or built-in Telegram API credentials.
+          required: true

@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+# IMPORTANT: No Telegram api_id or api_hash secrets are injected here.
+# T-Drive ships with zero built-in API credentials; every user enters their own during setup.
+
+jobs:
+  build-windows:
+    name: Build Windows x64 Installer & CLI
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/tdrive-desktop/package-lock.json
+
+      - name: Install WinFsp (for Windows build/test verification)
+        run: choco install winfsp -y --no-progress
+
+      - name: Run Rust tests
+        run: cargo test --workspace --locked
+
+      - name: Build CLI binary
+        run: cargo build --release -p tdrive-cli --locked
+
+      - name: Build Desktop App & NSIS/MSI Installer
+        working-directory: apps/tdrive-desktop
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis,msi
+
+      - name: Stage release artifacts and generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Copy-Item target/release/tdrive.exe dist-release/tdrive-cli-x86_64-windows.exe
+          Copy-Item installer/Install-WinFsp.ps1 dist-release/Install-WinFsp.ps1
+          Get-ChildItem -Path apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle -Recurse -Include *.exe,*.msi |
+            ForEach-Object { Copy-Item $_.FullName dist-release/ }
+
+          $lines = Get-ChildItem dist-release -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $lines | Out-File -FilePath dist-release/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist-release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-release/*
+          generate_release_notes: true
+          body: |
+            ### T-Drive ${{ github.ref_name }}
+
+            > **Unofficial app:** T-Drive is not affiliated with Telegram. Saved Messages is not a guaranteed backup.
+            > **User-provided API credentials:** This build contains NO built-in Telegram `api_id` or `api_hash`. During first launch, enter your own credentials from https://my.telegram.org.
+            > **Unsigned build notice:** Windows SmartScreen may show "Windows protected your PC" for unsigned community builds. Click **More info → Run anyway** after verifying the file against `SHA256SUMS.txt`.
+            > **WinFsp dependency:** The installer checks for WinFsp 2.x and helps install it if missing (`https://winfsp.dev/rel/`).

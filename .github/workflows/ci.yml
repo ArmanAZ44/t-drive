@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  secret-hygiene:
+    name: Secret & Credential Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify no hardcoded Telegram API secrets or session files
+        run: |
+          if git ls-files | grep -E '\.(session|sqlite|db|pem|pfx|p12)$|^\.env'; then
+            echo "::error::Forbidden secret or session file is tracked in git!"
+            exit 1
+          fi
+          if grep -rnE 'TELEGRAM_API_ID|TELEGRAM_API_HASH|const API_HASH|const API_ID' crates/ apps/ .github/workflows/release.yml 2>/dev/null; then
+            echo "::error::T-Drive must ship with ZERO built-in or CI-injected Telegram API credentials!"
+            exit 1
+          fi
+
+  rust-checks:
+    name: Rust fmt, clippy & tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test workspace
+        run: cargo test --workspace --locked
+      - name: CLI mock smoke test
+        run: cargo run -p tdrive-cli -- smoke-test
+
+  frontend-checks:
+    name: Frontend typecheck & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/tdrive-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/tdrive-desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
