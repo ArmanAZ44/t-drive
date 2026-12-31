@@ -33,6 +33,7 @@ struct MockState {
     flood_wait_remaining: u64,
     file_ref_expired_failures: u32,
     connected: bool,
+    upload_file_calls: u64,
 }
 
 /// Complete in-memory Saved Messages mock with fault injection for deterministic tests.
@@ -59,6 +60,7 @@ impl MockTelegramBackend {
                 flood_wait_remaining: 0,
                 file_ref_expired_failures: 0,
                 connected: true,
+                upload_file_calls: 0,
             })),
         }
     }
@@ -153,6 +155,10 @@ impl MockTelegramBackend {
 
     pub fn message_count(&self) -> usize {
         self.state.lock().messages.len()
+    }
+
+    pub fn upload_file_calls(&self) -> u64 {
+        self.state.lock().upload_file_calls
     }
 
     fn check_health(s: &mut MockState) -> TelegramResult<()> {
@@ -342,6 +348,7 @@ impl TelegramBackend for MockTelegramBackend {
         length: u64,
         progress: Option<ProgressCallback>,
     ) -> TelegramResult<RemoteMessage> {
+        self.state.lock().upload_file_calls += 1;
         let mut file = std::fs::File::open(local_path)
             .map_err(|e| TelegramError::Backend(format!("failed to open upload spool: {e}")))?;
         file.seek(SeekFrom::Start(offset))

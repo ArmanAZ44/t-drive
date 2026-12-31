@@ -302,6 +302,101 @@ impl EncryptionEngine {
         Ok(out)
     }
 
+    /// Stream plaintext from `reader` into `TDE1` ciphertext written to `writer`
+    /// using constant memory (`~block_size`), returning the lowercase hex SHA-256
+    /// of the plaintext.
+    pub fn encrypt_reader_to_writer<R: std::io::Read, W: std::io::Write>(
+        &self,
+        file_id: &str,
+        plaintext_size: u64,
+        reader: &mut R,
+        writer: &mut W,
+    ) -> CoreResult<String> {
+        self.encrypt_reader_to_writer_with_block_size(
+            file_id,
+            plaintext_size,
+            DEFAULT_BLOCK_SIZE,
+            reader,
+            writer,
+        )
+    }
+
+    pub fn encrypt_reader_to_writer_with_block_size<R: std::io::Read, W: std::io::Write>(
+        &self,
+        file_id: &str,
+        plaintext_size: u64,
+        block_size: u32,
+        reader: &mut R,
+        writer: &mut W,
+    ) -> CoreResult<String> {
+        let mut file_salt = [0u8; FILE_SALT_LEN];
+        rand::rng().fill_bytes(&mut file_salt);
+        let header = FileEncryptionHeader {
+            block_size,
+            plaintext_size,
+            file_salt,
+        };
+        let mut file_key = derive_file_key(&self.master_key, file_id, &file_salt);
+        let cipher = XChaCha20Poly1305::new(&Key::from(file_key));
+        file_key.zeroize();
+
+        writer
+            .write_all(&header.encode())
+            .map_err(|e| CoreError::Crypto(format!("failed to write encrypted header: {e}")))?;
+
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; block_size as usize];
+        let mut total_read = 0u64;
+        let mut block_idx = 0u64;
+        let total_blocks = if plaintext_size == 0 {
+            0
+        } else {
+            plaintext_size.div_ceil(block_size as u64)
+        };
+
+        loop {
+            let mut filled = 0usize;
+            while filled < buf.len() {
+                let n = reader
+                    .read(&mut buf[filled..])
+                    .map_err(|e| CoreError::Crypto(format!("failed reading plaintext: {e}")))?;
+                if n == 0 {
+                    break;
+                }
+                filled += n;
+            }
+            if filled == 0 {
+                break;
+            }
+            let chunk = &buf[..filled];
+            hasher.update(chunk);
+            total_read += filled as u64;
+            let is_last = block_idx + 1 >= total_blocks && total_read >= plaintext_size;
+            let nonce = block_nonce(&file_salt, block_idx);
+            let aad = block_aad(file_id, block_idx, is_last, filled as u32);
+            let ct = cipher
+                .encrypt(
+                    &XNonce::from(nonce),
+                    Payload {
+                        msg: chunk,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| CoreError::Crypto("streaming block encryption failed".into()))?;
+            writer
+                .write_all(&ct)
+                .map_err(|e| CoreError::Crypto(format!("failed writing ciphertext: {e}")))?;
+            block_idx += 1;
+        }
+        buf.zeroize();
+        if total_read != plaintext_size {
+            return Err(CoreError::Crypto(format!(
+                "plaintext size changed during encryption (expected {plaintext_size}, read {total_read})"
+            )));
+        }
+        Ok(hex::encode(hasher.finalize()))
+    }
+
     /// Map a plaintext byte range `[offset, offset + len)` to the minimal ciphertext byte
     /// range required to decrypt and authenticate those bytes.
     pub fn ciphertext_range_for_plaintext(

@@ -337,10 +337,16 @@ impl TelegramBackend for GrammersTelegramBackend {
         file.seek(SeekFrom::Start(offset))
             .await
             .map_err(|e| TelegramError::Backend(format!("seek spool failed: {e}")))?;
-        let mut slice = file.take(length);
+        let slice = file.take(length);
+        let mut reader = ProgressReader {
+            inner: slice,
+            sent: 0,
+            total: length,
+            progress: progress.clone(),
+        };
         let uploaded = self
             .client
-            .upload_stream(&mut slice, length as usize, file_name.to_string())
+            .upload_stream(&mut reader, length as usize, file_name.to_string())
             .await
             .map_err(|e| TelegramError::Network(format!("stream upload failed: {e}")))?;
         let input = InputMessage::new().text(caption).document(uploaded);
@@ -487,5 +493,33 @@ fn grammers_user_to_dto(user: &grammers_client::peer::User) -> TelegramUser {
         username: user.username().map(str::to_string),
         phone: user.phone().map(str::to_string),
         is_premium,
+    }
+}
+
+struct ProgressReader<R> {
+    inner: R,
+    sent: u64,
+    total: u64,
+    progress: Option<ProgressCallback>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for ProgressReader<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let poll = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &poll {
+            let delta = (buf.filled().len() - before) as u64;
+            if delta > 0 {
+                self.sent = self.sent.saturating_add(delta).min(self.total);
+                if let Some(cb) = &self.progress {
+                    cb(self.sent, self.total);
+                }
+            }
+        }
+        poll
     }
 }

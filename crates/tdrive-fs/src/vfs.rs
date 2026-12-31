@@ -282,14 +282,32 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
         Ok(node)
     }
 
-    /// Write/upload a complete file payload to `raw_path`.
-    ///
-    /// Implements:
-    /// - Optional client-side E2EE (`TDE1` 64 KiB AEAD blocks)
-    /// - Transparent chunking above `chunk_threshold_bytes`
-    /// - Safe overwrite: upload new message(s) -> verify via `get_messages_by_ids`
-    ///   -> atomically swap SQLite rows -> delete old T-Drive-owned messages
+    /// Write/upload an in-memory slice to `raw_path` using the streaming spool pipeline
+    /// (`upload_document_file`). Prefer [`Self::put_file`] for large files on disk so
+    /// the caller does not allocate a buffer for the whole file either.
     pub async fn put_bytes(&self, raw_path: &str, data: &[u8]) -> FsResult<FsNode> {
+        let mut cursor = std::io::Cursor::new(data);
+        self.upload_from_reader(raw_path, data.len() as u64, &mut cursor)
+            .await
+    }
+
+    /// Stream a local file from disk into Telegram Saved Messages without loading
+    /// the whole file into memory (constant ~64 KiB buffer for hashing, encryption,
+    /// chunking, and `upload_document_file`).
+    pub async fn put_file(&self, raw_path: &str, local_path: &Path) -> FsResult<FsNode> {
+        let meta = std::fs::metadata(local_path)?;
+        let file = std::fs::File::open(local_path)?;
+        let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+        self.upload_from_reader(raw_path, meta.len(), &mut reader)
+            .await
+    }
+
+    async fn upload_from_reader<R: Read>(
+        &self,
+        raw_path: &str,
+        plaintext_size: u64,
+        reader: &mut R,
+    ) -> FsResult<FsNode> {
         let path = normalize_virtual_path(raw_path)?;
         let (parent_path, name) =
             split_virtual_path(&path).ok_or_else(|| FsError::IsDirectory("/".into()))?;
@@ -351,7 +369,7 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 TransferKind::Upload
             },
             &path,
-            data.len() as u64,
+            plaintext_size,
             Some(node_id.clone()),
             None,
             Some(parent.id.clone()),
@@ -359,68 +377,101 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
         )?;
         let _ = self.transfers.mark_running(&transfer.id);
 
-        // Compute plaintext SHA-256 and optionally encrypt into TDE1 format.
-        let plaintext_hash = sha256_hex(data);
         let crypto_opt = self.crypto.read().clone();
-        let (wire_bytes, is_encrypted) = if let Some(ref engine) = crypto_opt {
-            (engine.encrypt_bytes(&node_id, data)?, true)
+        let expected_wire_size = if crypto_opt.is_some() {
+            EncryptionEngine::encrypted_size(plaintext_size, tdrive_core::DEFAULT_BLOCK_SIZE)
         } else {
-            (data.to_vec(), false)
+            plaintext_size
         };
 
-        // Check disk space before staging the upload spool.
-        if let Err(e) = ensure_disk_space(&staging_dir, wire_bytes.len() as u64, reserve_bytes) {
+        // Check free disk space BEFORE writing the streaming upload spool.
+        if let Err(e) = ensure_disk_space(&staging_dir, expected_wire_size, reserve_bytes) {
             let _ = self
                 .transfers
                 .mark_failed(&transfer.id, "DISK_FULL", &e.to_string());
             return Err(e.into());
         }
+
         let spool_path = staging_dir.join(format!("{}.part", transfer.id));
-        if let Err(e) = std::fs::write(&spool_path, &wire_bytes) {
-            let _ = self
-                .transfers
-                .mark_failed(&transfer.id, "IO_ERROR", &e.to_string());
-            return Err(e.into());
-        }
+        let spool_res: FsResult<(String, u64, bool)> = (|| {
+            let out_file = std::fs::File::create(&spool_path)?;
+            let mut writer = std::io::BufWriter::with_capacity(64 * 1024, out_file);
+            let (hash, encrypted) = if let Some(ref engine) = crypto_opt {
+                let h = engine.encrypt_reader_to_writer(
+                    &node_id,
+                    plaintext_size,
+                    reader,
+                    &mut writer,
+                )?;
+                (h, true)
+            } else {
+                let h = copy_and_sha256(reader, &mut writer)?;
+                (h, false)
+            };
+            writer.flush()?;
+            drop(writer);
+            let actual_wire_size = std::fs::metadata(&spool_path)?.len();
+            Ok((hash, actual_wire_size, encrypted))
+        })();
+
+        let (plaintext_hash, wire_size, is_encrypted) = match spool_res {
+            Ok(vals) => vals,
+            Err(e) => {
+                let _ = std::fs::remove_file(&spool_path);
+                let _ = self
+                    .transfers
+                    .mark_failed(&transfer.id, "IO_ERROR", &e.to_string());
+                return Err(e);
+            }
+        };
 
         let upload_res = self
-            .upload_and_verify_wire(
+            .upload_and_verify_from_spool(
                 &node_id,
                 &parent.id,
                 &name,
-                data.len() as u64,
-                &wire_bytes,
+                plaintext_size,
+                &spool_path,
+                wire_size,
                 &plaintext_hash,
                 is_encrypted,
                 created_at,
                 now,
                 chunk_threshold,
                 &transfer.id,
-                &account_id,
             )
             .await;
 
-        let _ = std::fs::remove_file(&spool_path);
-
         match upload_res {
             Ok((new_node, chunks, old_msg_ids)) => {
-                // Populate local cache for immediate read-after-write.
-                if chunks.is_empty() {
-                    let _ =
-                        self.cache
-                            .put(&cache_key_whole(&node_id), &node_id, &wire_bytes, false);
-                } else {
-                    for ch in &chunks {
-                        let start = ch.offset as usize;
-                        let end = (ch.offset + ch.length) as usize;
-                        let _ = self.cache.put(
-                            &cache_key_chunk(&node_id, ch.chunk_index),
-                            &node_id,
-                            &wire_bytes[start..end],
-                            false,
-                        );
+                // Warm local cache from the spool only for modest sizes to avoid RAM spikes.
+                const MAX_WARM_CACHE_BYTES: u64 = 16 * 1024 * 1024;
+                if wire_size <= MAX_WARM_CACHE_BYTES && wire_size <= self.cache.max_bytes() {
+                    if chunks.is_empty() {
+                        if let Ok(bytes) = std::fs::read(&spool_path) {
+                            let _ =
+                                self.cache
+                                    .put(&cache_key_whole(&node_id), &node_id, &bytes, false);
+                        }
+                    } else if let Ok(mut f) = std::fs::File::open(&spool_path) {
+                        for ch in &chunks {
+                            if ch.length <= MAX_WARM_CACHE_BYTES
+                                && f.seek(SeekFrom::Start(ch.offset)).is_ok()
+                            {
+                                let mut buf = vec![0u8; ch.length as usize];
+                                if f.read_exact(&mut buf).is_ok() {
+                                    let _ = self.cache.put(
+                                        &cache_key_chunk(&node_id, ch.chunk_index),
+                                        &node_id,
+                                        &buf,
+                                        false,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
+                let _ = std::fs::remove_file(&spool_path);
                 let _ = self
                     .transfers
                     .mark_completed(&transfer.id, Some(new_node.id.clone()));
@@ -440,6 +491,7 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 Ok(new_node)
             }
             Err(err) => {
+                let _ = std::fs::remove_file(&spool_path);
                 match &err {
                     FsError::Telegram(TelegramError::FloodWait { seconds }) => {
                         let _ = self.transfers.mark_flood_wait(&transfer.id, *seconds);
@@ -460,23 +512,22 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn upload_and_verify_wire(
+    async fn upload_and_verify_from_spool(
         &self,
         node_id: &str,
         parent_id: &str,
         name: &str,
         plaintext_size: u64,
-        wire_bytes: &[u8],
+        spool_path: &Path,
+        remote_size: u64,
         plaintext_hash: &str,
         is_encrypted: bool,
         created_at: i64,
         modified_at: i64,
         chunk_threshold: u64,
         transfer_id: &str,
-        _account_id: &str,
     ) -> FsResult<(FsNode, Vec<FileChunk>, Vec<i32>)> {
         let (plain_name, enc_name) = self.encode_tag_name(node_id, name)?;
-        let remote_size = wire_bytes.len() as u64;
         let doc_filename = if is_encrypted && enc_name.is_some() {
             format!("{node_id}.tde")
         } else {
@@ -503,7 +554,14 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
             });
             let uploaded = self
                 .backend
-                .upload_document(&doc_filename, &caption, wire_bytes.to_vec(), Some(progress))
+                .upload_document_file(
+                    &doc_filename,
+                    &caption,
+                    spool_path,
+                    0,
+                    remote_size,
+                    Some(progress),
+                )
                 .await?;
 
             // Verification step: re-fetch message metadata and confirm byte length.
@@ -527,6 +585,12 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 .into());
             }
 
+            let cached_bytes =
+                if remote_size <= 16 * 1024 * 1024 && remote_size <= self.cache.max_bytes() {
+                    remote_size
+                } else {
+                    0
+                };
             let new_node = FsNode {
                 id: node_id.to_string(),
                 parent_id: Some(parent_id.to_string()),
@@ -543,34 +607,47 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 chunk_count: 0,
                 chunk_size: 0,
                 mime_type: uploaded.mime_type,
-                cached_bytes: remote_size,
+                cached_bytes,
                 dirty: false,
             };
             let old_ids = self.index.commit_overwrite(&new_node, &[])?;
             Ok((new_node, Vec::new(), old_ids))
         } else {
-            // Transparent chunking above account limit (or configured threshold).
-            let cs = chunk_threshold as usize;
-            let total_chunks = wire_bytes.len().div_ceil(cs) as u32;
+            // Transparent streaming chunking above account limit (or configured threshold).
+            let total_chunks = remote_size.div_ceil(chunk_threshold) as u32;
             let mut uploaded_chunks = Vec::with_capacity(total_chunks as usize);
             let mut uploaded_msg_ids = Vec::with_capacity(total_chunks as usize + 1);
             let mut offset = 0u64;
 
-            for (idx, slice) in wire_bytes.chunks(cs).enumerate() {
-                let chunk_hash = sha256_hex(slice);
+            for idx in 0..total_chunks {
+                let length = (remote_size - offset).min(chunk_threshold);
+                let chunk_hash = sha256_file_slice(spool_path, offset, length)?;
                 let caption = CaptionTag::Chunk {
                     id: node_id.to_string(),
-                    index: idx as u32,
+                    index: idx,
                     total_chunks,
                     offset,
-                    length: slice.len() as u64,
+                    length,
                     sha256: Some(chunk_hash.clone()),
                 }
                 .encode()?;
                 let chunk_name = format!("{doc_filename}.part{idx:04}");
+                let transfers = self.transfers.clone();
+                let tid = transfer_id.to_string();
+                let base_offset = offset;
+                let progress = Arc::new(move |done: u64, _total: u64| {
+                    let _ = transfers.update_progress(&tid, base_offset + done, remote_size);
+                });
                 let res = self
                     .backend
-                    .upload_document(&chunk_name, &caption, slice.to_vec(), None)
+                    .upload_document_file(
+                        &chunk_name,
+                        &caption,
+                        spool_path,
+                        offset,
+                        length,
+                        Some(progress),
+                    )
                     .await;
                 let msg = match res {
                     Ok(m) => m,
@@ -582,14 +659,14 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 uploaded_msg_ids.push(msg.message_id);
                 uploaded_chunks.push(FileChunk {
                     node_id: node_id.to_string(),
-                    chunk_index: idx as u32,
+                    chunk_index: idx,
                     total_chunks,
                     message_id: msg.message_id,
                     offset,
-                    length: slice.len() as u64,
+                    length,
                     sha256: Some(chunk_hash),
                 });
-                offset += slice.len() as u64;
+                offset += length;
                 let _ = self
                     .transfers
                     .update_progress(transfer_id, offset, remote_size);
@@ -653,19 +730,12 @@ impl<B: TelegramBackend + ?Sized> VirtualFs<B> {
                 chunk_count: total_chunks,
                 chunk_size: chunk_threshold,
                 mime_type: None,
-                cached_bytes: remote_size,
+                cached_bytes: 0,
                 dirty: false,
             };
             let old_ids = self.index.commit_overwrite(&new_node, &uploaded_chunks)?;
             Ok((new_node, uploaded_chunks, old_ids))
         }
-    }
-
-    pub async fn put_file(&self, raw_path: &str, local_path: &Path) -> FsResult<FsNode> {
-        let mut f = std::fs::File::open(local_path)?;
-        let mut data = Vec::new();
-        f.read_to_end(&mut data)?;
-        self.put_bytes(raw_path, &data).await
     }
 
     /// Streaming range read `[offset, offset + len)` supporting:
@@ -1049,6 +1119,38 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(digest)
 }
 
+fn copy_and_sha256<R: Read, W: Write>(reader: &mut R, writer: &mut W) -> FsResult<String> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        writer.write_all(&buf[..n])?;
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn sha256_file_slice(path: &Path, offset: u64, length: u64) -> FsResult<String> {
+    let mut f = std::fs::File::open(path)?;
+    f.seek(SeekFrom::Start(offset))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut remaining = length;
+    while remaining > 0 {
+        let to_read = (buf.len() as u64).min(remaining) as usize;
+        let n = f.read(&mut buf[..to_read])?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
 fn cache_key_whole(node_id: &str) -> String {
     format!("node_{node_id}")
 }
@@ -1207,5 +1309,28 @@ mod tests {
         backend.inject_file_ref_expired(1);
         let got = vfs.read_all("/from_phone.txt").await.unwrap();
         assert_eq!(got, b"hello phone");
+    }
+
+    #[tokio::test]
+    async fn put_file_streams_via_upload_document_file_with_encryption() {
+        let (dir, backend, vfs) = make_vfs(2048);
+        let (hdr, eng) =
+            EncryptionEngine::create_vault_with_params("stream-pw", true, 4096, 1, 1).unwrap();
+        vfs.init_encryption_engine(hdr, eng);
+
+        let src_path = dir.path().join("source_stream.bin");
+        let payload: Vec<u8> = (0..150_000u32).map(|i| ((i * 31) % 251) as u8).collect();
+        std::fs::write(&src_path, &payload).unwrap();
+
+        let node = vfs.put_file("/streamed.bin", &src_path).await.unwrap();
+        assert!(node.encrypted);
+        assert!(node.chunk_count >= 70);
+        assert_eq!(backend.upload_file_calls(), node.chunk_count as u64);
+        assert_eq!(
+            vfs.read_range("/streamed.bin", 70_000, 12_345)
+                .await
+                .unwrap(),
+            &payload[70_000..82_345]
+        );
     }
 }
