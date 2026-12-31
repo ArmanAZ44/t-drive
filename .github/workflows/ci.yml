@@ -43,6 +43,19 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Install verified WinFsp SDK for build (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $msiPath = Join-Path $env:RUNNER_TEMP $manifest.msi_name
+          Invoke-WebRequest -Uri $manifest.url -OutFile $msiPath -UseBasicParsing
+          $hash = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $manifest.sha256.ToLowerInvariant()) { throw "SHA-256 mismatch: $hash" }
+          $sig = Get-AuthenticodeSignature -LiteralPath $msiPath
+          if ($sig.Status -ne "Valid") { throw "Invalid signature: $($sig.Status)" }
+          $p = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/i", "`"$msiPath`"", "/qn", "/norestart", "INSTALLLEVEL=1000") -Wait -PassThru
+          if ($p.ExitCode -notin @(0, 3010)) { throw "WinFsp SDK install failed: $($p.ExitCode)" }
       - name: Format check
         if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --all -- --check
@@ -108,6 +121,14 @@ jobs:
           Write-Host "Verified $($manifest.msi_name) ($size bytes, SHA-256 OK, Signed by $($sig.SignerCertificate.Subject))"
           Copy-Item installer/WinFsp-License.txt (Join-Path $destDir "WinFsp-License.txt") -Force
 
+      - name: Temporarily install WinFsp SDK for compile-time winfsp-sys link
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $msiPath = Join-Path (Resolve-Path "apps/tdrive-desktop/src-tauri/prerequisites") $manifest.msi_name
+          $p = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/i", "`"$msiPath`"", "/qn", "/norestart", "INSTALLLEVEL=1000") -Wait -PassThru
+          if ($p.ExitCode -notin @(0, 3010)) { throw "WinFsp SDK install failed: $($p.ExitCode)" }
+
       - name: Build CLI binary (static CRT check)
         run: cargo build --release -p tdrive-cli --target x86_64-pc-windows-msvc --locked
 
@@ -145,6 +166,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $srcMsi = Join-Path (Resolve-Path "apps/tdrive-desktop/src-tauri/prerequisites") $manifest.msi_name
           function Get-WinFspDllVersion {
             $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp" -ErrorAction SilentlyContinue).InstallDir
             if (-not $dir) {
@@ -156,8 +178,12 @@ jobs:
             return (Get-Item $dll).VersionInfo.FileVersion
           }
 
+          # Remove build-time WinFsp so Test 1 runs on a genuinely clean machine without WinFsp
+          Write-Host "Removing build-time WinFsp before clean-install E2E test..."
+          $rm = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/x", "`"$srcMsi`"", "/qn", "/norestart") -Wait -PassThru
+          if ($rm.ExitCode -notin @(0, 3010)) { throw "Build-time WinFsp removal failed: $($rm.ExitCode)" }
           $pre = Get-WinFspDllVersion
-          if ($pre) { Write-Host "Note: WinFsp already present ($pre); uninstalling before clean test"; exit 1 }
+          if ($pre) { throw "WinFsp still present after uninstall ($pre)" }
 
           $setup = Get-ChildItem "apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $setup) { throw "NSIS setup exe not found" }

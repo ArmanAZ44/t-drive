@@ -46,6 +46,8 @@ jobs:
             throw "WinFsp MSI Authenticode signature invalid: $($sig.Status)"
           }
           Copy-Item installer/WinFsp-License.txt (Join-Path $destDir "WinFsp-License.txt") -Force
+          $p = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/i", "`"$msiPath`"", "/qn", "/norestart", "INSTALLLEVEL=1000") -Wait -PassThru
+          if ($p.ExitCode -notin @(0, 3010)) { throw "WinFsp SDK install failed: $($p.ExitCode)" }
 
       - name: Run Rust tests
         run: cargo test --workspace --locked
