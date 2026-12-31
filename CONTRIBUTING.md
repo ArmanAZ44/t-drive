@@ -28,7 +28,7 @@ npm run typecheck
 npm run build
 ```
 
-For Windows testing with WinFsp, install WinFsp 2.x from https://winfsp.dev/rel/ and run `cargo test --workspace` on Windows 10/11 x64.
+For Windows testing with WinFsp, run T-Drive's offline NSIS installer (which installs the pinned signed WinFsp `2.2.26323` MSI) or pass the verified MSI to `installer/Install-WinFsp.ps1`, then run `cargo test --workspace` on Windows 10/11 x64.
 
 ## Pull Requests
 

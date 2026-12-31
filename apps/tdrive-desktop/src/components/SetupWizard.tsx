@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Wifi,
+  Wrench,
 } from "lucide-react";
 import type {
   AccountSummary,
@@ -29,11 +30,13 @@ import type {
 import { getTranslations } from "../i18n";
 import { TutorialIllustration } from "./TutorialIllustrations";
 import { BidiText } from "./BidiText";
+import { formatWinFspRepairMessage } from "./winfspHelper";
 import {
   finalizeWizardAccount,
   openExternalUrl,
   pickDirectory,
   recheckWinFsp,
+  repairWinFsp,
   saveWizardState,
   startLogin,
   testProxyConnection,
@@ -101,6 +104,12 @@ export const SetupWizard: React.FC<Props> = ({
 
   const t = getTranslations(wiz.language);
   const [agreed, setAgreed] = useState(isAddAccount);
+  const [winfspRepairing, setWinFspRepairing] = useState(false);
+  const [winfspBanner, setWinFspBanner] = useState<{
+    tone: "alert-success" | "alert-warning" | "alert-danger" | "alert-info";
+    text: string;
+  } | null>(null);
+
   const [proxyPassword, setProxyPassword] = useState("");
   const [proxyTesting, setProxyTesting] = useState(false);
   const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null);
@@ -165,6 +174,18 @@ export const SetupWizard: React.FC<Props> = ({
   const goStep = (nextStep: number) => {
     setError(null);
     updateWiz("current_step", Math.max(1, Math.min(7, nextStep)));
+  };
+
+  const handleRepairWinFsp = async () => {
+    setWinFspRepairing(true);
+    setWinFspBanner(null);
+    try {
+      const res = await repairWinFsp();
+      onWinFspUpdated(res.winfsp);
+      setWinFspBanner(formatWinFspRepairMessage(wiz.language, res));
+    } finally {
+      setWinFspRepairing(false);
+    }
   };
 
   const handleNext = async () => {
@@ -350,50 +371,50 @@ export const SetupWizard: React.FC<Props> = ({
 
   const BackIcon = wiz.language === "fa" ? ArrowRight : ArrowLeft;
   const NextIcon = wiz.language === "fa" ? ArrowLeft : ArrowRight;
+  const winfspReady = winfsp.status_kind === "ready";
 
   return (
     <div className="wizard-shell">
-      <div className="wizard-frame anim-enter">
-        <header className="wizard-header">
-          <div className="wizard-header-top">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <img src="/tdrive-icon.svg" alt="T-Drive" width={32} height={32} style={{ borderRadius: 8 }} />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "var(--text-md)" }}>
-                  {isAddAccount ? t.wizard.addAccountTitle : t.wizard.setupTitle}
-                </div>
-                <div style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
-                  {t.wizard.stepOf.replace("{current}", String(step)).replace("{total}", "7")}
-                </div>
-              </div>
+      {/* Fixed compact header */}
+      <header className="wizard-header">
+        <div className="wizard-header-top">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <img src="/tdrive-icon.svg" alt="T-Drive" width={26} height={26} style={{ borderRadius: 6, flexShrink: 0 }} />
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontWeight: 650, fontSize: "var(--text-md)" }}>
+                {isAddAccount ? t.wizard.addAccountTitle : t.wizard.setupTitle}
+              </span>
+              <span style={{ fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
+                {t.wizard.stepOf.replace("{current}", String(step)).replace("{total}", "7")}
+              </span>
             </div>
-            {onCancel && (
-              <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>
-                {t.common.close}
-              </button>
-            )}
           </div>
+          {onCancel && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>
+              {t.common.close}
+            </button>
+          )}
+        </div>
 
-          <div className="stepper-labeled" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={7}>
-            {t.wizard.stepLabels.map((label, idx) => {
-              const n = idx + 1;
-              return (
-                <div
-                  key={label}
-                  className={`stepper-item ${n === step ? "active" : n < step ? "done" : ""}`}
-                >
-                  <div className="step-bar" />
-                  <span className="step-label">
-                    {n < step ? "✓ " : ""}
-                    {label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </header>
+        <div className="stepper-compact" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={7}>
+          {t.wizard.stepLabels.map((label, idx) => {
+            const n = idx + 1;
+            return (
+              <div key={label} className={`step-pill ${n === step ? "active" : n < step ? "done" : ""}`}>
+                <div className="step-bar" />
+                <span className="step-label">
+                  {n < step ? "✓ " : ""}
+                  {label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </header>
 
-        <main className="wizard-body anim-enter" key={step}>
+      {/* Scrollable middle content ONLY */}
+      <main className="wizard-content">
+        <div className="wizard-content-inner anim-enter" key={step}>
           {/* STEP 1: Welcome, Language & Theme */}
           {step === 1 && (
             <>
@@ -419,7 +440,7 @@ export const SetupWizard: React.FC<Props> = ({
                         }}
                       >
                         <strong>{lng === "en" ? "English" : "فارسی"}</strong>
-                        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                        <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
                           {lng === "en" ? "Left-to-Right (LTR)" : "راست‌به‌چپ (RTL)"}
                         </span>
                       </button>
@@ -448,7 +469,7 @@ export const SetupWizard: React.FC<Props> = ({
               </div>
 
               <div className="alert alert-warning">
-                <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <ShieldAlert size={17} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <strong>{t.wizard.step1.unofficialTitle}: </strong>
                   <BidiText text={t.wizard.step1.unofficialBody} />
@@ -456,23 +477,22 @@ export const SetupWizard: React.FC<Props> = ({
               </div>
 
               <div className="alert alert-info">
-                <KeyRound size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+                <KeyRound size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <BidiText text={t.wizard.step1.noKeysNote} />
               </div>
 
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+              <label className="settings-row" style={{ cursor: "pointer", minHeight: 48 }}>
                 <input
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
-                  style={{ marginTop: 4 }}
                 />
-                <span>{t.wizard.step1.agreeLabel}</span>
+                <span style={{ fontSize: "var(--text-sm)" }}>{t.wizard.step1.agreeLabel}</span>
               </label>
             </>
           )}
 
-          {/* STEP 2: WinFsp Check */}
+          {/* STEP 2: Offline Bundled WinFsp Check & One-Button Repair */}
           {step === 2 && (
             <>
               <div>
@@ -484,40 +504,64 @@ export const SetupWizard: React.FC<Props> = ({
                 </p>
               </div>
 
-              <div className={`alert ${winfsp.installed ? "alert-success" : winfsp.platform_supported ? "alert-warning" : "alert-info"}`}>
-                {winfsp.installed ? <CheckCircle2 size={18} /> : <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />}
+              <div className={`alert ${winfspReady ? "alert-success" : winfsp.platform_supported ? "alert-warning" : "alert-info"}`}>
+                {winfspReady ? <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} /> : <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />}
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <strong>
                     <BidiText
                       text={
-                        winfsp.installed
+                        winfspReady
                           ? t.wizard.step2.installed
-                          : winfsp.platform_supported
-                            ? t.wizard.step2.missing
-                            : t.wizard.step2.unsupported
+                          : winfsp.status_kind === "outdated"
+                            ? t.wizard.step2.outdated
+                            : winfsp.status_kind === "broken"
+                              ? t.wizard.step2.broken
+                              : winfsp.platform_supported
+                                ? t.wizard.step2.missing
+                                : t.wizard.step2.unsupported
                       }
                     />
                   </strong>
-                  <span dir="auto">{winfsp.message}</span>
-                  {winfsp.version && (
-                    <span className="ltr-token" style={{ fontSize: 12 }}>
-                      {t.wizard.step2.versionLabel}: {winfsp.version}
+                  <span dir="auto" style={{ fontSize: "var(--text-xs)" }}>{winfsp.message}</span>
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12 }}>
+                    <span>
+                      {t.wizard.step2.bundledLabel}: <span className="ltr-token mono">{winfsp.bundled_version}</span>
                     </span>
-                  )}
-                  {winfsp.install_dir && (
-                    <span className="ltr-token mono" style={{ fontSize: 12 }}>
-                      {t.wizard.step2.pathLabel}: {winfsp.install_dir}
-                    </span>
-                  )}
+                    {winfsp.version && (
+                      <span>
+                        {t.wizard.step2.versionLabel}: <span className="ltr-token mono">{winfsp.version}</span>
+                      </span>
+                    )}
+                    {winfsp.install_dir && (
+                      <span>
+                        {t.wizard.step2.pathLabel}: <span className="ltr-token mono">{winfsp.install_dir}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              {winfspBanner && (
+                <div className={`alert ${winfspBanner.tone}`} role="status">
+                  <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <BidiText text={winfspBanner.text} />
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button className="btn btn-primary" onClick={() => void openExternalUrl(winfsp.download_url)}>
-                  <ExternalLink size={15} /> <BidiText text={t.wizard.step2.downloadBtn} />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={winfspRepairing}
+                  onClick={() => void handleRepairWinFsp()}
+                >
+                  <Wrench size={15} />{" "}
+                  <BidiText text={winfspRepairing ? t.wizard.step2.repairing : t.wizard.step2.repairBtn} />
                 </button>
                 <button
+                  type="button"
                   className="btn"
+                  disabled={winfspRepairing}
                   onClick={async () => {
                     const updated = await recheckWinFsp();
                     onWinFspUpdated(updated);
@@ -526,7 +570,7 @@ export const SetupWizard: React.FC<Props> = ({
                   <RefreshCw size={15} /> {t.wizard.step2.recheckBtn}
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--text-tertiary)" }}>
+              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--text-tertiary)" }}>
                 <BidiText text={t.wizard.step2.skipNote} />
               </p>
             </>
@@ -572,7 +616,7 @@ export const SetupWizard: React.FC<Props> = ({
               </div>
 
               {wiz.proxy_mode === "socks5" && (
-                <div className="subtle-panel" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div className="form-grid-2">
                     <div className="field">
                       <label htmlFor="proxy-host">{t.wizard.step3.hostLabel}</label>
@@ -640,7 +684,7 @@ export const SetupWizard: React.FC<Props> = ({
                   <span>
                     <BidiText text={t.wizard.step3.mtproxyTitle} />
                   </span>
-                  {showMtProxy ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  {showMtProxy ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                 </button>
                 {showMtProxy && (
                   <div className="accordion-body">
@@ -651,143 +695,69 @@ export const SetupWizard: React.FC<Props> = ({
             </>
           )}
 
-          {/* STEP 4: API Credentials with Larger Illustrated Tutorial */}
+          {/* STEP 4: Side-by-side layout — tutorial AND inputs visible together without scrolling at 1060×720 */}
           {step === 4 && (
             <>
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div>
                   <h1 className="wizard-title">{t.wizard.step4.title}</h1>
                   <p className="wizard-subtitle">
                     <BidiText text={t.wizard.step4.subtitle} />
                   </p>
                 </div>
-                <button className="btn btn-primary" onClick={() => void openExternalUrl("https://my.telegram.org")}>
-                  <ExternalLink size={15} /> <BidiText text={t.wizard.step4.openSiteBtn} />
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void openExternalUrl("https://my.telegram.org")}>
+                  <ExternalLink size={14} /> <BidiText text={t.wizard.step4.openSiteBtn} />
                 </button>
               </div>
 
-              {savedApi.configured && (
-                <label className="subtle-panel" style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={wiz.use_saved_api_credentials}
-                    onChange={(e) => updateWiz("use_saved_api_credentials", e.target.checked)}
-                    style={{ marginTop: 4 }}
-                  />
-                  <div>
-                    <strong>{t.wizard.step4.reuseToggle}</strong>
-                    <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                      <BidiText text={t.wizard.step4.reuseDesc.replace("{id}", String(savedApi.api_id ?? ""))} />
-                    </div>
-                  </div>
-                </label>
-              )}
-
-              {!(wiz.use_saved_api_credentials && savedApi.configured) && (
-                <>
-                  <div className="tutorial-box">
+              <div className="step4-grid">
+                {/* Tutorial Column */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+                  <div className="step4-tutorial-pane">
                     <div className="tutorial-svg-wrap">
                       <TutorialIllustration step={tutorialStep} />
                     </div>
                     <div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--accent)", marginBottom: 4 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent)", marginBottom: 2 }}>
                         {t.wizard.step4.tutorialHeading}
                       </div>
-                      <h3 style={{ margin: "0 0 6px", fontSize: "var(--text-md)" }}>
+                      <h3 style={{ margin: "0 0 3px", fontSize: "var(--text-sm)", fontWeight: 650 }}>
                         <BidiText text={t.wizard.step4.tutorialSteps[tutorialStep].title} />
                       </h3>
-                      <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--text-secondary)" }}>
+                      <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--text-secondary)", lineHeight: 1.45 }}>
                         <BidiText text={t.wizard.step4.tutorialSteps[tutorialStep].desc} />
                       </p>
-                      <div className="tutorial-steps-nav">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={tutorialStep === 0}
-                          onClick={() => setTutorialStep((s) => Math.max(0, s - 1))}
-                        >
-                          {t.wizard.step4.tutorialPrev}
-                        </button>
-                        {[0, 1, 2, 3, 4].map((idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            className={`btn btn-sm ${tutorialStep === idx ? "btn-primary" : ""}`}
-                            style={{ minWidth: 30, padding: "4px 8px" }}
-                            onClick={() => setTutorialStep(idx)}
-                          >
-                            <span className="ltr-token">{idx + 1}</span>
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={tutorialStep === 4}
-                          onClick={() => setTutorialStep((s) => Math.min(4, s + 1))}
-                        >
-                          {t.wizard.step4.tutorialNext}
-                        </button>
-                      </div>
                     </div>
-                  </div>
-
-                  <div className="form-grid-2">
-                    <div className="field">
-                      <label htmlFor="api-id">
-                        <BidiText text={t.wizard.step4.apiIdLabel} />
-                      </label>
-                      <input
-                        id="api-id"
-                        className={`input input-ltr mono ${wiz.api_id && !apiIdValid ? "is-invalid" : ""}`}
-                        inputMode="numeric"
-                        placeholder="12345678"
-                        value={wiz.api_id}
-                        onChange={(e) => updateWiz("api_id", e.target.value.replace(/\s+/g, ""))}
-                      />
-                      {wiz.api_id && !apiIdValid && (
-                        <div className="field-error">
-                          <BidiText text={t.wizard.step4.apiIdError} />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="field">
-                      <label htmlFor="api-hash">
-                        <BidiText text={t.wizard.step4.apiHashLabel} />
-                      </label>
-                      <div className="input-group">
-                        <input
-                          id="api-hash"
-                          type={showApiHash ? "text" : "password"}
-                          className={`input input-ltr mono ${apiHash && !apiHashValid ? "is-invalid" : ""}`}
-                          placeholder="0123456789abcdef0123456789abcdef"
-                          value={apiHash}
-                          onChange={(e) => setApiHash(e.target.value.trim())}
-                        />
+                    <div className="tutorial-steps-nav">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "3px 8px", fontSize: 11.5 }}
+                        disabled={tutorialStep === 0}
+                        onClick={() => setTutorialStep((s) => Math.max(0, s - 1))}
+                      >
+                        {t.wizard.step4.tutorialPrev}
+                      </button>
+                      {[0, 1, 2, 3, 4].map((idx) => (
                         <button
+                          key={idx}
                           type="button"
-                          className="btn btn-icon"
-                          onClick={() => setShowApiHash((v) => !v)}
-                          aria-label="Toggle API hash visibility"
+                          className={`btn btn-sm ${tutorialStep === idx ? "btn-primary" : ""}`}
+                          style={{ minWidth: 26, padding: "3px 6px", fontSize: 11.5 }}
+                          onClick={() => setTutorialStep(idx)}
                         >
-                          {showApiHash ? <EyeOff size={16} /> : <Eye size={16} />}
+                          <span className="ltr-token">{idx + 1}</span>
                         </button>
-                      </div>
-                      {apiHash && !apiHashValid && (
-                        <div className="field-error">
-                          <BidiText text={t.wizard.step4.apiHashError} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="alert alert-danger">
-                    <AlertTriangle size={17} style={{ color: "var(--danger)", flexShrink: 0, marginTop: 2 }} />
-                    <div>
-                      <strong style={{ color: "var(--danger)" }}>
-                        <BidiText text={t.wizard.step4.warningTitle} />:{" "}
-                      </strong>
-                      <BidiText text={t.wizard.step4.warningBody} />
+                      ))}
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "3px 8px", fontSize: 11.5 }}
+                        disabled={tutorialStep === 4}
+                        onClick={() => setTutorialStep((s) => Math.min(4, s + 1))}
+                      >
+                        {t.wizard.step4.tutorialNext}
+                      </button>
                     </div>
                   </div>
 
@@ -798,7 +768,7 @@ export const SetupWizard: React.FC<Props> = ({
                       onClick={() => setShowTroubleshooting((v) => !v)}
                     >
                       <span>{t.wizard.step4.troubleshootingTitle}</span>
-                      {showTroubleshooting ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      {showTroubleshooting ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                     {showTroubleshooting && (
                       <div className="accordion-body">
@@ -812,8 +782,90 @@ export const SetupWizard: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                </>
-              )}
+                </div>
+
+                {/* Credentials Input Column */}
+                <div className="step4-form-pane">
+                  {savedApi.configured && (
+                    <label className="subtle-panel" style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer", padding: "9px 11px" }}>
+                      <input
+                        type="checkbox"
+                        checked={wiz.use_saved_api_credentials}
+                        onChange={(e) => updateWiz("use_saved_api_credentials", e.target.checked)}
+                        style={{ marginTop: 3 }}
+                      />
+                      <div style={{ fontSize: "var(--text-xs)" }}>
+                        <strong style={{ display: "block", fontSize: "var(--text-sm)" }}>{t.wizard.step4.reuseToggle}</strong>
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          <BidiText text={t.wizard.step4.reuseDesc.replace("{id}", String(savedApi.api_id ?? ""))} />
+                        </span>
+                      </div>
+                    </label>
+                  )}
+
+                  {!(wiz.use_saved_api_credentials && savedApi.configured) && (
+                    <>
+                      <div className="field">
+                        <label htmlFor="api-id">
+                          <BidiText text={t.wizard.step4.apiIdLabel} />
+                        </label>
+                        <input
+                          id="api-id"
+                          className={`input input-ltr mono ${wiz.api_id && !apiIdValid ? "is-invalid" : ""}`}
+                          inputMode="numeric"
+                          placeholder="12345678"
+                          value={wiz.api_id}
+                          onChange={(e) => updateWiz("api_id", e.target.value.replace(/\s+/g, ""))}
+                        />
+                        {wiz.api_id && !apiIdValid && (
+                          <div className="field-error">
+                            <BidiText text={t.wizard.step4.apiIdError} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor="api-hash">
+                          <BidiText text={t.wizard.step4.apiHashLabel} />
+                        </label>
+                        <div className="input-group">
+                          <input
+                            id="api-hash"
+                            type={showApiHash ? "text" : "password"}
+                            className={`input input-ltr mono ${apiHash && !apiHashValid ? "is-invalid" : ""}`}
+                            placeholder="0123456789abcdef0123456789abcdef"
+                            value={apiHash}
+                            onChange={(e) => setApiHash(e.target.value.trim())}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-icon"
+                            onClick={() => setShowApiHash((v) => !v)}
+                            aria-label="Toggle API hash visibility"
+                          >
+                            {showApiHash ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        {apiHash && !apiHashValid && (
+                          <div className="field-error">
+                            <BidiText text={t.wizard.step4.apiHashError} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="alert alert-danger" style={{ fontSize: "var(--text-xs)" }}>
+                        <AlertTriangle size={15} style={{ color: "var(--danger)", flexShrink: 0, marginTop: 2 }} />
+                        <div>
+                          <strong style={{ color: "var(--danger)" }}>
+                            <BidiText text={t.wizard.step4.warningTitle} />:{" "}
+                          </strong>
+                          <BidiText text={t.wizard.step4.warningBody} />
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
             </>
           )}
 
@@ -838,7 +890,7 @@ export const SetupWizard: React.FC<Props> = ({
                   </div>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                   <div className="field">
                     <label htmlFor="tg-phone">{t.wizard.step5.phoneLabel}</label>
                     <div className="input-group">
@@ -904,7 +956,7 @@ export const SetupWizard: React.FC<Props> = ({
                           onClick={() => setShowTwoFactor((v) => !v)}
                           aria-label="Toggle password visibility"
                         >
-                          {showTwoFactor ? <EyeOff size={16} /> : <Eye size={16} />}
+                          {showTwoFactor ? <EyeOff size={15} /> : <Eye size={15} />}
                         </button>
                         <button type="button" className="btn btn-primary" disabled={busy} onClick={handleSubmitPassword}>
                           {t.wizard.step5.verifyPassBtn}
@@ -918,7 +970,7 @@ export const SetupWizard: React.FC<Props> = ({
                     <div>
                       <BidiText text={t.wizard.step5.noSecretsSavedNote} />
                       {!("__TAURI_INTERNALS__" in window) && (
-                        <div style={{ marginTop: 4, fontWeight: 600 }}>
+                        <div style={{ marginTop: 3, fontWeight: 600 }}>
                           <BidiText text={t.wizard.step5.demoHint} />
                         </div>
                       )}
@@ -988,7 +1040,7 @@ export const SetupWizard: React.FC<Props> = ({
                         if (dir) updateWiz("cache_dir", dir);
                       }}
                     >
-                      <FolderOpen size={15} /> {t.wizard.step6.browseBtn}
+                      <FolderOpen size={14} /> {t.wizard.step6.browseBtn}
                     </button>
                   </div>
                 </div>
@@ -1008,7 +1060,7 @@ export const SetupWizard: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="subtle-panel" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
                   <input
                     type="checkbox"
@@ -1020,7 +1072,7 @@ export const SetupWizard: React.FC<Props> = ({
                     <strong>
                       <BidiText text={t.wizard.step6.encryptToggle} />
                     </strong>
-                    <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{t.wizard.step6.encryptDesc}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t.wizard.step6.encryptDesc}</div>
                   </div>
                 </label>
 
@@ -1063,30 +1115,30 @@ export const SetupWizard: React.FC<Props> = ({
 
           {/* STEP 7: Success */}
           {step === 7 && (
-            <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "18px 0" }}>
-              <CheckCircle2 size={54} style={{ color: "var(--success)" }} />
+            <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "20px 0" }}>
+              <CheckCircle2 size={50} style={{ color: "var(--success)" }} />
               <h1 className="wizard-title">{t.wizard.step7.title}</h1>
               <p className="wizard-subtitle" style={{ maxWidth: 460 }}>{t.wizard.step7.subtitle}</p>
-              <div className="subtle-panel" style={{ width: "100%", maxWidth: 440, textAlign: "start", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div className="surface-card" style={{ width: "100%", maxWidth: 440, textAlign: "start", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div>
                   <div className="kpi-label">{t.wizard.step7.summaryDrive}</div>
-                  <div style={{ fontWeight: 700 }} className="ltr-token">{wiz.drive_letter} {wiz.drive_name}</div>
+                  <div style={{ fontWeight: 650 }} className="ltr-token">{wiz.drive_letter} {wiz.drive_name}</div>
                 </div>
                 <div>
                   <div className="kpi-label">{t.wizard.step7.summaryAccount}</div>
-                  <div style={{ fontWeight: 700 }} className="ltr-token">
+                  <div style={{ fontWeight: 650 }} className="ltr-token">
                     {authUser?.username ? `@${authUser.username}` : wiz.phone_number}
                   </div>
                 </div>
                 <div>
                   <div className="kpi-label">{t.wizard.step7.summaryProxy}</div>
-                  <div style={{ fontWeight: 700 }} className="ltr-token">
+                  <div style={{ fontWeight: 650 }} className="ltr-token">
                     {wiz.proxy_mode === "socks5" ? `SOCKS5 (${wiz.proxy_host}:${wiz.proxy_port})` : t.common.none}
                   </div>
                 </div>
                 <div>
                   <div className="kpi-label">{t.wizard.step7.summaryEncryption}</div>
-                  <div style={{ fontWeight: 700 }}>{wiz.enable_encryption ? t.common.enabled : t.common.disabled}</div>
+                  <div style={{ fontWeight: 650 }}>{wiz.enable_encryption ? t.common.enabled : t.common.disabled}</div>
                 </div>
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
@@ -1106,27 +1158,26 @@ export const SetupWizard: React.FC<Props> = ({
               <BidiText text={error} />
             </div>
           )}
-        </main>
+        </div>
+      </main>
 
-        {step < 7 && (
-          <footer className="wizard-footer">
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => (step > 1 ? goStep(step - 1) : onCancel?.())}
-                disabled={step === 1 && !onCancel}
-              >
-                <BackIcon size={15} /> {t.common.back}
-              </button>
-            </div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={handleNext}>
-              {busy ? t.common.loading : step === 6 ? t.common.finish : t.common.next}
-              {!busy && <NextIcon size={15} />}
-            </button>
-          </footer>
-        )}
-      </div>
+      {/* Fixed bottom navigation footer — Back/Next ALWAYS visible */}
+      {step < 7 && (
+        <footer className="wizard-footer">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => (step > 1 ? goStep(step - 1) : onCancel?.())}
+            disabled={step === 1 && !onCancel}
+          >
+            <BackIcon size={15} /> {t.common.back}
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={handleNext}>
+            {busy ? t.common.loading : step === 6 ? t.common.finish : t.common.next}
+            {!busy && <NextIcon size={15} />}
+          </button>
+        </footer>
+      )}
     </div>
   );
 };

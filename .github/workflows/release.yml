@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Windows x64 Installer & CLI
+    name: Build Offline Windows x64 Installer & CLI
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,30 +25,67 @@ jobs:
           cache: npm
           cache-dependency-path: apps/tdrive-desktop/package-lock.json
 
-      - name: Install WinFsp (for Windows build/test verification)
-        run: choco install winfsp -y --no-progress
+      - name: Fetch, SHA-256 & Authenticode verify pinned WinFsp MSI
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $destDir = "apps/tdrive-desktop/src-tauri/prerequisites"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          $msiPath = Join-Path $destDir $manifest.msi_name
+          Invoke-WebRequest -Uri $manifest.url -OutFile $msiPath -UseBasicParsing
+          $size = (Get-Item $msiPath).Length
+          if ($size -ne $manifest.size_bytes) {
+            throw "Unexpected WinFsp MSI size: $size != $($manifest.size_bytes)"
+          }
+          $hash = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $manifest.sha256.ToLowerInvariant()) {
+            throw "WinFsp MSI SHA-256 mismatch: $hash != $($manifest.sha256)"
+          }
+          $sig = Get-AuthenticodeSignature -LiteralPath $msiPath
+          if ($sig.Status -ne "Valid") {
+            throw "WinFsp MSI Authenticode signature invalid: $($sig.Status)"
+          }
+          Copy-Item installer/WinFsp-License.txt (Join-Path $destDir "WinFsp-License.txt") -Force
 
       - name: Run Rust tests
         run: cargo test --workspace --locked
 
       - name: Build CLI binary
-        run: cargo build --release -p tdrive-cli --locked
+        run: cargo build --release -p tdrive-cli --target x86_64-pc-windows-msvc --locked
 
-      - name: Build Desktop App & NSIS/MSI Installer
+      - name: Build Desktop App & Offline NSIS Installer
         working-directory: apps/tdrive-desktop
         run: |
           npm ci
           npm run typecheck
           npm run build
-          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis,msi
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Verify static MSVC runtime linking
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vcRoot = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vcRoot\VC\Tools\MSVC" -Filter "dumpbin.exe" -Recurse |
+            Where-Object { $_.FullName -match "Hostx64\\x64" } | Select-Object -First 1
+          foreach ($bin in @(
+            "target\x86_64-pc-windows-msvc\release\tdrive.exe",
+            "apps\tdrive-desktop\src-tauri\target\x86_64-pc-windows-msvc\release\tdrive-desktop.exe"
+          )) {
+            $deps = & $dumpbin.FullName /dependents $bin
+            if ($deps -match "VCRUNTIME140|MSVCP140|VCRUNTIME140_1") {
+              throw "$bin dynamically depends on MSVC runtime DLLs!"
+            }
+          }
 
       - name: Stage release artifacts and generate SHA-256 checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
-          Copy-Item target/release/tdrive.exe dist-release/tdrive-cli-x86_64-windows.exe
+          Copy-Item target/x86_64-pc-windows-msvc/release/tdrive.exe dist-release/tdrive-cli-x86_64-windows.exe
           Copy-Item installer/Install-WinFsp.ps1 dist-release/Install-WinFsp.ps1
-          Get-ChildItem -Path apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle -Recurse -Include *.exe,*.msi |
+          Copy-Item installer/WinFsp-License.txt dist-release/WinFsp-License.txt
+          Get-ChildItem -Path apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter "*.exe" |
             ForEach-Object { Copy-Item $_.FullName dist-release/ }
 
           $lines = Get-ChildItem dist-release -File | Sort-Object Name | ForEach-Object {
@@ -67,7 +104,7 @@ jobs:
           body: |
             ### T-Drive ${{ github.ref_name }} (Pre-release)
 
-            > **Pre-release status:** Automated Linux & Windows CI checks, Rust tests, and installer builds passed. Live Windows runtime behavior has **not yet been verified on a physical Windows PC** with a real Telegram account. Remove the pre-release flag only after completing the manual Windows test checklist.
+            > **Pre-release status:** Automated Linux & Windows CI checks, Rust tests, static-CRT checks, and offline installer clean-install / repair / upgrade E2E tests passed. Interactive Windows 11 desktop visuals (Mica translucency, UAC prompt, Snap Layouts hover) and live Telegram MTProto sessions have **not yet been verified on a physical Windows PC**. Remove the pre-release flag only after completing the manual Windows test checklist.
             >
             > **Unofficial app:** T-Drive is not affiliated with Telegram. Heavy automated use can trigger `FLOOD_WAIT` or account restrictions. Saved Messages is not a guaranteed backup service.
             >
@@ -75,19 +112,28 @@ jobs:
             >
             > **Unsigned build notice:** Windows SmartScreen may display "Windows protected your PC". Verify your download against `SHA256SUMS.txt` (`Get-FileHash <file> -Algorithm SHA256`), then choose **More info → Run anyway**.
             >
-            > **WinFsp dependency:** The NSIS installer checks for WinFsp 2.x and helps open https://winfsp.dev/rel/ if missing. You can also run `Install-WinFsp.ps1`.
+            > **Fully offline installer (NSIS-only, single UAC prompt):** Bundles the unmodified signed **WinFsp `2.2.26323` MSI** (SHA-256 & Authenticode verified in CI), **Microsoft Edge WebView2 offline installer**, and a **statically linked MSVC runtime (`+crt-static`)**. Nothing needs to be downloaded manually. (An `.msi` build is intentionally omitted because nested `msiexec` calls inside an MSI hit Windows Installer error `1618`.) If WinFsp is later removed or broken, repair it offline anytime from **Settings → WinFsp Runtime** or Setup Step 2.
+
+            #### Highlights in this build
+            - **Monolith T-Cloud logo (Concept B):** Readable down to 16px, multi-size ICO (16–256), light/dark taskbar tray variants, NSIS header/sidebar images, and README banner
+            - **Fluent 2 / Windows 11 UI redesign:** Mica backdrop (`windowEffects`), merged custom frameless title bar with Snap Layouts (`TDriveSnapMaxOverlay`), automatic Windows theme & accent color tracking with manual override, Settings-style flat rows, full-window fixed header/footer wizard (Back/Next always visible), and side-by-side Step 4 fitting the Windows-frame tutorial and API inputs together without scrolling at `1060×720`
+            - **Self-contained offline prerequisites:** Bundled signed WinFsp `2.2.26323` MSI, WebView2 `offlineInstaller`, static MSVC CRT, bilingual EN/FA handling for exit codes `0`, `3010`/`1641`, `1602`/`1223`, `1618`, and one-button offline repair
+            - **Streaming `WriteSpool` temp-file spooling:** Replaced `Vec<u8>` buffer in `TDriveHandle` with sparse 64 KiB block-indexed temp files (`XChaCha20-Poly1305` ephemeral encryption on encrypted drives, zero plaintext on disk even after crash, `STATUS_DISK_FULL`, orphan sweep)
+            - **Real Telegram backend verified:** All Tauri IPC commands route exclusively to `GrammersTelegramBackend` / real TCP+SOCKS5 `test_connection` (mock exists only in standalone browser preview without `__TAURI_INTERNALS__`, CLI `--mock` / `smoke-test`, and unit tests)
 
             #### What has been verified automatically
-            - `cargo fmt`, `cargo clippy -- -D warnings`, and `cargo test --workspace` on Linux and Windows CI (30 tests, mock backend), including sparse 3 GiB `WriteSpool` tests (plain & encrypted), ciphertext tamper detection, orphan cleanup, and disk-space rejection
-            - Streaming upload path (`WriteSpool` → `VirtualFs::put_reader` / `put_file` → `upload_document_file`) verified with mock tests
-            - Desktop app backend audit: all Tauri IPC commands (`apps/tdrive-desktop/src-tauri/src/main.rs`) route exclusively to `GrammersTelegramBackend` / real TCP+SOCKS5 `test_connection` (preview mock exists only when opened outside Tauri in a standalone browser without `__TAURI_INTERNALS__`, and CLI `--mock` / `smoke-test`)
-            - Frontend typecheck, production Vite build, and Windows x64 Tauri desktop build, NSIS & MSI installers, CLI binary, and `SHA256SUMS.txt`
+            - `cargo fmt`, `cargo clippy -- -D warnings`, and `cargo test --workspace` (31 tests) on Linux and Windows CI
+            - Static MSVC runtime verification via `dumpbin /dependents` (zero `VCRUNTIME140` / `MSVCP140` DLL dependency)
+            - Clean silent offline NSIS install (`setup.exe /S` installing WinFsp `2.2.26323` & bundled license), simulated uninstall + offline repair via `Install-WinFsp.ps1`, and silent upgrade from official signed WinFsp `2.1.25156` to `2.2.26323` on Windows CI
+            - Playwright UI verification in EN/FA, light/dark, `1060×720` (100%), `707×480 @ 1.5x` (150%), and `500×480` min window
 
-            #### What is NOT yet tested (please test on Windows before relying on this release)
-            - Live WinFsp Explorer mounting, Explorer copy/rename/delete/drag-and-drop, and Explorer/Defender anti-mass-download behavior
+            #### What is NOT yet tested on a physical Windows 11 PC
+            - Visual Mica translucency, interactive UAC prompt UX, DWM accent color live updates, and Snap Layouts hover flyout
+            - Live WinFsp Explorer mounting, Explorer copy/rename/delete/drag-and-drop, and Defender anti-mass-download behavior
             - Live Telegram MTProto login, 2FA, SOCKS5 proxy, and real `FLOOD_WAIT` / expired file-reference recovery
-            - Real >2 GiB (free) / >4 GiB (Premium) chunked streaming upload & download over Telegram (note: `VirtualFs::upload_from_reader` still stages a dense `.part` upload spool during upload before calling `upload_document_file`, so staging free disk must cover the file size + 128 MiB reserve)
-            - Multi-account concurrent mounting (`T:` + `U:`), crash recovery, and start-with-Windows autostart
-            - Windows DPAPI secret storage (`CryptProtectData` / `CryptUnprotectData`) and multi-user Windows ACL isolation
-            - Real Windows 10/11 DPI scaling, WebView2 rendering, and system tray behavior
+            - Real >2 GiB (free) / >4 GiB (Premium) chunked streaming upload & download over Telegram
+            - Multi-account concurrent mounting (`T:` + `U:`), crash recovery, autostart, and Windows DPAPI ACL isolation
             - `grammers` upstream crate has not undergone a formal third-party security audit
+
+            #### Attribution
+            Includes the unmodified signed installer for **WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos** (https://github.com/winfsp/winfsp), distributed under GPLv3 with the FLOSS exception (`WinFsp-License.txt`).

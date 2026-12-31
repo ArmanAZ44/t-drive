@@ -1,5 +1,5 @@
 export type AppLanguage = "en" | "fa";
-export type AppTheme = "system" | "light" | "dark";
+export type AppTheme = "light" | "dark" | "system";
 
 export type AccountStatus =
   | "disconnected"
@@ -61,21 +61,35 @@ export interface SavedApiSummary {
   updated_at?: number;
 }
 
+export type WinFspStateKind = "ready" | "missing" | "outdated" | "broken" | "unsupported";
+
 export interface WinFspStatus {
   installed: boolean;
   platform_supported: boolean;
+  status_kind: WinFspStateKind;
+  bundled_version: string;
   version?: string;
   install_dir?: string;
   dll_path?: string;
-  download_url: string;
+  is_outdated: boolean;
+  bundled_msi_available: boolean;
   message: string;
 }
 
-export interface ProxyTestResult {
+export interface WinFspRepairResult {
   ok: boolean;
-  latency_ms: number;
-  target: string;
-  message: string;
+  status:
+    | "ok"
+    | "reboot_required"
+    | "cancelled"
+    | "busy"
+    | "missing_bundle"
+    | "hash_mismatch"
+    | "failed"
+    | "unsupported";
+  exit_code?: number;
+  log_path?: string;
+  winfsp: WinFspStatus;
 }
 
 export interface TransferRecord {
@@ -130,6 +144,9 @@ export interface AppSnapshot {
   is_preview_mode: boolean;
   language: AppLanguage;
   theme: AppTheme;
+  system_theme: "light" | "dark";
+  taskbar_theme: "light" | "dark";
+  system_accent_hex: string;
   start_with_windows: boolean;
   onboarding_completed: boolean;
   saved_api: SavedApiSummary;
@@ -138,4 +155,11 @@ export interface AppSnapshot {
   transfers: TransferRecord[];
   errors: ErrorLogEntry[];
   wizard: WizardState;
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  latency_ms: number;
+  target: string;
+  message: string;
 }

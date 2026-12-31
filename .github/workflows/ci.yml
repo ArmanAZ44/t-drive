@@ -11,18 +11,22 @@ env:
 
 jobs:
   secret-hygiene:
-    name: Secret & Credential Hygiene
+    name: Secret, Link & Binary Hygiene
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify no hardcoded Telegram API secrets or session files
+      - name: Verify no hardcoded Telegram API secrets, session files, MSIs, or external WinFsp download links
         run: |
-          if git ls-files | grep -E '\.(session|sqlite|db|pem|pfx|p12)$|^\.env'; then
-            echo "::error::Forbidden secret or session file is tracked in git!"
+          if git ls-files | grep -E '\.(session|sqlite|db|pem|pfx|p12|msi)$|^\.env'; then
+            echo "::error::Forbidden secret, session, or MSI binary file is tracked in git!"
             exit 1
           fi
           if grep -rnE 'TELEGRAM_API_ID|TELEGRAM_API_HASH|const API_HASH|const API_ID' crates/ apps/ .github/workflows/release.yml 2>/dev/null; then
             echo "::error::T-Drive must ship with ZERO built-in or CI-injected Telegram API credentials!"
+            exit 1
+          fi
+          if grep -rnE 'winfsp\.dev|WINFSP_DOWNLOAD_URL' crates/ apps/ installer/ .github/workflows/release.yml 2>/dev/null; then
+            echo "::error::External WinFsp download links must not appear in app code, installer, or release notes!"
             exit 1
           fi
 
@@ -39,9 +43,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install WinFsp (Windows)
-        if: matrix.os == 'windows-latest'
-        run: choco install winfsp -y --no-progress
       - name: Format check
         if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --all -- --check
@@ -69,8 +70,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
-  windows-desktop-check:
-    name: Windows Tauri desktop build check
+  windows-installer-e2e:
+    name: Windows Offline Installer Build, Static CRT & Install/Repair/Upgrade E2E
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,13 +84,198 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/tdrive-desktop/package-lock.json
-      - name: Install WinFsp
-        run: choco install winfsp -y --no-progress
-      - name: Build frontend dist
+
+      - name: Fetch, SHA-256 & Authenticode verify pinned WinFsp MSI
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $destDir = "apps/tdrive-desktop/src-tauri/prerequisites"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          $msiPath = Join-Path $destDir $manifest.msi_name
+          Invoke-WebRequest -Uri $manifest.url -OutFile $msiPath -UseBasicParsing
+          $size = (Get-Item $msiPath).Length
+          if ($size -ne $manifest.size_bytes) {
+            throw "Unexpected WinFsp MSI size: $size != $($manifest.size_bytes)"
+          }
+          $hash = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $manifest.sha256.ToLowerInvariant()) {
+            throw "WinFsp MSI SHA-256 mismatch: $hash != $($manifest.sha256)"
+          }
+          $sig = Get-AuthenticodeSignature -LiteralPath $msiPath
+          if ($sig.Status -ne "Valid") {
+            throw "WinFsp MSI Authenticode signature invalid: $($sig.Status)"
+          }
+          Write-Host "Verified $($manifest.msi_name) ($size bytes, SHA-256 OK, Signed by $($sig.SignerCertificate.Subject))"
+          Copy-Item installer/WinFsp-License.txt (Join-Path $destDir "WinFsp-License.txt") -Force
+
+      - name: Build CLI binary (static CRT check)
+        run: cargo build --release -p tdrive-cli --target x86_64-pc-windows-msvc --locked
+
+      - name: Build Desktop App & Offline NSIS Installer
         working-directory: apps/tdrive-desktop
         run: |
           npm ci
           npm run typecheck
           npm run build
-      - name: Check Tauri desktop crate on Windows
-        run: cargo check --manifest-path apps/tdrive-desktop/src-tauri/Cargo.toml
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Verify static MSVC runtime linking (no VCRUNTIME140/MSVCP140)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vcRoot = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vcRoot\VC\Tools\MSVC" -Filter "dumpbin.exe" -Recurse |
+            Where-Object { $_.FullName -match "Hostx64\\x64" } | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          foreach ($bin in @(
+            "target\x86_64-pc-windows-msvc\release\tdrive.exe",
+            "apps\tdrive-desktop\src-tauri\target\x86_64-pc-windows-msvc\release\tdrive-desktop.exe"
+          )) {
+            if (-not (Test-Path $bin)) { throw "Missing binary: $bin" }
+            $deps = & $dumpbin.FullName /dependents $bin
+            Write-Host "=== Dependents of $bin ==="
+            $deps | Out-Host
+            if ($deps -match "VCRUNTIME140|MSVCP140|VCRUNTIME140_1") {
+              throw "$bin dynamically depends on MSVC runtime DLLs!"
+            }
+          }
+
+      - name: E2E Test 1 — Clean silent offline install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          function Get-WinFspDllVersion {
+            $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp" -ErrorAction SilentlyContinue).InstallDir
+            if (-not $dir) {
+              $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WinFsp" -ErrorAction SilentlyContinue).InstallDir
+            }
+            if (-not $dir) { return $null }
+            $dll = Join-Path $dir "bin\winfsp-x64.dll"
+            if (-not (Test-Path $dll)) { return $null }
+            return (Get-Item $dll).VersionInfo.FileVersion
+          }
+
+          $pre = Get-WinFspDllVersion
+          if ($pre) { Write-Host "Note: WinFsp already present ($pre); uninstalling before clean test"; exit 1 }
+
+          $setup = Get-ChildItem "apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "NSIS setup exe not found" }
+          Write-Host "Running clean silent install: $($setup.FullName) ($([math]::Round($setup.Length/1MB, 1)) MB)"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          Write-Host "Setup exit code: $($p.ExitCode)"
+          if (Test-Path "$env:TEMP\tdrive-winfsp-install.log") {
+            Write-Host "=== WinFsp install log tail ==="
+            Get-Content "$env:TEMP\tdrive-winfsp-install.log" -Tail 30
+          }
+          if ($p.ExitCode -ne 0) { throw "NSIS installer failed with exit code $($p.ExitCode)" }
+
+          $appExe = "$env:ProgramFiles\T-Drive\tdrive-desktop.exe"
+          if (-not (Test-Path $appExe)) {
+            $appExe = "$env:ProgramFiles\T-Drive\T-Drive.exe"
+          }
+          if (-not (Test-Path $appExe)) {
+            Get-ChildItem "$env:ProgramFiles\T-Drive" -Recurse | Select-Object FullName
+            throw "Installed T-Drive executable not found under $env:ProgramFiles\T-Drive"
+          }
+          $bundledMsi = "$env:ProgramFiles\T-Drive\prerequisites\$($manifest.msi_name)"
+          if (-not (Test-Path $bundledMsi)) { throw "Bundled WinFsp MSI missing at $bundledMsi" }
+          $bundledLic = "$env:ProgramFiles\T-Drive\prerequisites\WinFsp-License.txt"
+          if (-not (Test-Path $bundledLic)) { throw "Bundled WinFsp license missing at $bundledLic" }
+
+          $ver = Get-WinFspDllVersion
+          Write-Host "Post-clean-install WinFsp DLL FileVersion: $ver"
+          if (-not $ver -or -not $ver.StartsWith($manifest.version)) {
+            throw "Expected WinFsp $($manifest.version), got '$ver'"
+          }
+
+      - name: E2E Test 2 — Repair WinFsp from bundled offline copy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $bundledMsi = "$env:ProgramFiles\T-Drive\prerequisites\$($manifest.msi_name)"
+
+          Write-Host "Simulating removed/broken WinFsp via msiexec /x..."
+          $uninst = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/x", "`"$bundledMsi`"", "/qn", "/norestart") -Wait -PassThru
+          if ($uninst.ExitCode -notin @(0, 3010)) { throw "WinFsp uninstall failed: $($uninst.ExitCode)" }
+          $dllCheck = Test-Path "$env:ProgramFiles(x86)\WinFsp\bin\winfsp-x64.dll"
+          if ($dllCheck) { throw "WinFsp DLL still exists after uninstall!" }
+
+          Write-Host "Running offline repair script against bundled MSI..."
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File "installer\Install-WinFsp.ps1" -MsiPath $bundledMsi -ExpectedSha256 $manifest.sha256
+          if ($LASTEXITCODE -notin @(0, 3010)) { throw "Offline repair failed: $LASTEXITCODE" }
+
+          $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp" -ErrorAction SilentlyContinue).InstallDir
+          $ver = (Get-Item (Join-Path $dir "bin\winfsp-x64.dll")).VersionInfo.FileVersion
+          Write-Host "Post-repair WinFsp DLL FileVersion: $ver"
+          if (-not $ver.StartsWith($manifest.version)) {
+            throw "Expected WinFsp $($manifest.version) after repair, got '$ver'"
+          }
+
+      - name: E2E Test 3 — Silent offline upgrade from signed WinFsp 2.1.25156
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $manifest = Get-Content -Raw installer/winfsp-release.json | ConvertFrom-Json
+          $old = $manifest.ci_upgrade_from
+          $bundledMsi = "$env:ProgramFiles\T-Drive\prerequisites\$($manifest.msi_name)"
+
+          # Uninstall 2.2 so we can install real signed older 2.1 baseline
+          $uninst = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/x", "`"$bundledMsi`"", "/qn", "/norestart") -Wait -PassThru
+          if ($uninst.ExitCode -notin @(0, 3010)) { throw "Uninstall 2.2 failed: $($uninst.ExitCode)" }
+
+          $oldMsi = Join-Path $env:RUNNER_TEMP $old.msi_name
+          Invoke-WebRequest -Uri $old.url -OutFile $oldMsi -UseBasicParsing
+          $hash = (Get-FileHash -LiteralPath $oldMsi -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $old.sha256.ToLowerInvariant()) { throw "Old WinFsp MSI hash mismatch: $hash" }
+          $sig = Get-AuthenticodeSignature -LiteralPath $oldMsi
+          if ($sig.Status -ne "Valid") { throw "Old WinFsp MSI signature invalid: $($sig.Status)" }
+
+          Write-Host "Installing older signed WinFsp $($old.version)..."
+          $pOld = Start-Process "$env:WINDIR\System32\msiexec.exe" -ArgumentList @("/i", "`"$oldMsi`"", "/qn", "/norestart") -Wait -PassThru
+          if ($pOld.ExitCode -notin @(0, 3010)) { throw "Install 2.1 failed: $($pOld.ExitCode)" }
+
+          $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp" -ErrorAction SilentlyContinue).InstallDir
+          $verBefore = (Get-Item (Join-Path $dir "bin\winfsp-x64.dll")).VersionInfo.FileVersion
+          Write-Host "Baseline WinFsp DLL FileVersion before upgrade: $verBefore"
+          if (-not $verBefore.StartsWith($old.version)) {
+            throw "Expected baseline WinFsp $($old.version), got '$verBefore'"
+          }
+
+          $setup = Get-ChildItem "apps/tdrive-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
+          Write-Host "Re-running T-Drive silent installer to upgrade WinFsp..."
+          $pUpg = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($pUpg.ExitCode -ne 0) { throw "Upgrade NSIS install failed: $($pUpg.ExitCode)" }
+
+          $dir = (Get-ItemProperty -Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp" -ErrorAction SilentlyContinue).InstallDir
+          $verAfter = (Get-Item (Join-Path $dir "bin\winfsp-x64.dll")).VersionInfo.FileVersion
+          Write-Host "Post-upgrade WinFsp DLL FileVersion: $verAfter"
+          if (-not $verAfter.StartsWith($manifest.version)) {
+            throw "Expected upgraded WinFsp $($manifest.version), got '$verAfter'"
+          }
+
+      - name: Capture Windows headless Edge screenshot of built frontend dist
+        shell: pwsh
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (-not (Test-Path $edge)) {
+            $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+          }
+          if (-not (Test-Path $edge)) { Write-Host "Edge not found; skipping screenshot"; exit 0 }
+          New-Item -ItemType Directory -Force -Path win-screenshots | Out-Null
+          $srv = Start-Process python -ArgumentList @("-m", "http.server", "4188", "--bind", "127.0.0.1", "--directory", "apps/tdrive-desktop/dist") -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 2
+            & $edge --headless=new --disable-gpu --window-size=1060,720 --virtual-time-budget=3000 --screenshot="$PWD\win-screenshots\win-edge-dashboard-en-light.png" "http://127.0.0.1:4188/"
+          } finally {
+            if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+          }
+
+      - name: Upload Windows headless Edge screenshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-edge-screenshots
+          path: win-screenshots/
+          if-no-files-found: ignore

@@ -11,8 +11,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - **Existing-file edit streaming & disk-space enforcement:** Editing an existing remote file now streams via `read_range` in 1 MiB chunks instead of `read_all`. `WriteSpool` checks free disk space upfront before allocating new physical blocks and maps `DiskFull` to `STATUS_DISK_FULL`. Writes to a locked encrypted vault are rejected early via `VirtualFs::upload_from_reader`.
 - **Desktop startup polish:** Added default per-account `cache_dir` fallback if blank in `finalize_wizard_account`, started the background sync loop immediately after initial wizard mount, and swept orphaned staging spools on app startup.
 
+### Changed
+- **Monolith T-Cloud logo (Concept B):** Original cloud + drive + subtle `"T"` mark readable down to 16px, exported to PNG/ICO (16–256), light/dark taskbar tray variants (`tray-light`, `tray-dark`), NSIS header/sidebar BMPs, and README banner.
+- **Fluent 2 / Windows 11 UI redesign:** Native Mica backdrop (`windowEffects`), merged custom frameless title bar with Windows 11 Snap Layouts (`TDriveSnapMaxOverlay`), automatic Windows theme & DWM accent color matching with manual override, Settings-style flat cards, full-window wizard with fixed header/footer (Back/Next always visible), and side-by-side Step 4 fitting tutorial (Windows 11 browser frame) and API inputs together without scrolling at `1060×720`.
+- **Self-contained offline prerequisites (NSIS-only, single UAC prompt):** Bundles the unmodified signed `winfsp-2.2.26323.msi` (SHA-256 & Authenticode verified in CI), WebView2 `offlineInstaller`, and statically linked MSVC runtime (`+crt-static`). Removes all external WinFsp download prompts; adds one-button offline **Install / Repair WinFsp** in Setup Step 2 and Settings plus bilingual EN/FA NSIS handling for reboot-required (`3010`/`1641`), cancelled (`1602`/`1223`), busy (`1618`), and failure codes.
+
 ### Added
-- Tests for plain/encrypted `WriteSpool` random writes, truncate/re-extend zeroing, overwrite, ciphertext tamper detection, disk-space rejection, orphan sweeping, 3 GiB sparse files (< 1 MiB physical disk), and encrypted `WriteSpool -> VirtualFs::put_reader` integration.
+- Tests for plain/encrypted `WriteSpool` random writes, truncate/re-extend zeroing, overwrite, ciphertext tamper detection, disk-space rejection, orphan sweeping, 3 GiB sparse files (< 1 MiB physical disk), encrypted `WriteSpool -> VirtualFs::put_reader` integration, and WinFsp version comparison (`winfsp_check::tests::version_comparison_handles_winfsp_builds`).
+- Windows CI E2E installer job verifying static CRT linkage (`dumpbin /dependents`), clean silent offline install, WinFsp uninstall + offline repair via `Install-WinFsp.ps1`, and silent upgrade from official signed WinFsp `2.1.25156` to `2.2.26323`.
 
 ## [1.0.0] - 2026-12-31
 

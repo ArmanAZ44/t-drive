@@ -7,6 +7,7 @@ import type {
   AppSnapshot,
   AppTheme,
   ProxyTestResult,
+  WinFspRepairResult,
   WinFspStatus,
   WizardState,
 } from "./types";
@@ -44,17 +45,23 @@ function defaultPreviewSnapshot(): AppSnapshot {
     is_preview_mode: true,
     language: "en",
     theme: "system",
+    system_theme: "light",
+    taskbar_theme: "dark",
+    system_accent_hex: "#0F6CBD",
     start_with_windows: false,
     onboarding_completed: true,
     saved_api: { configured: true, api_id: 29481024, updated_at: Math.floor(Date.now() / 1000) - 86400 },
     winfsp: {
       installed: false,
       platform_supported: false,
+      status_kind: "unsupported",
+      bundled_version: "2.2.26323",
       version: undefined,
       install_dir: undefined,
       dll_path: undefined,
-      download_url: "https://winfsp.dev/rel/",
-      message: "Browser preview mode — WinFsp detection runs on Windows 10/11 x64.",
+      is_outdated: false,
+      bundled_msi_available: false,
+      message: "Browser preview mode — WinFsp offline install/repair runs in the Windows desktop app.",
     },
     accounts: [
       {
@@ -262,8 +269,22 @@ export async function recheckWinFsp(): Promise<WinFspStatus> {
   return {
     installed: false,
     platform_supported: false,
-    download_url: "https://winfsp.dev/rel/",
-    message: "Preview mode: WinFsp detection runs inside the Windows app.",
+    status_kind: "unsupported",
+    bundled_version: "2.2.26323",
+    is_outdated: false,
+    bundled_msi_available: false,
+    message: "Browser preview mode — WinFsp offline install/repair runs in the Windows desktop app.",
+  };
+}
+
+export async function repairWinFsp(): Promise<WinFspRepairResult> {
+  if (isTauri()) {
+    return invoke<WinFspRepairResult>("repair_winfsp");
+  }
+  return {
+    ok: false,
+    status: "unsupported",
+    winfsp: await recheckWinFsp(),
   };
 }
 
