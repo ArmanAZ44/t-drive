@@ -1,0 +1,48 @@
+# Rust / Cargo
+/target/
+**/target/
+*.rs.bk
+*.pdb
+
+# Node / Vite / Tauri
+node_modules/
+apps/tdrive-desktop/dist/
+apps/tdrive-desktop/src-tauri/target/
+apps/tdrive-desktop/src-tauri/gen/
+
+# Secrets & local runtime data (NEVER commit!)
+*.session
+*.session.bin
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.key
+*.pem
+*.pfx
+*.p12
+.env
+.env.*
+api_credentials.*
+secrets.*
+accounts.json
+app_state.json
+wizard_state.json
+config.local.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Build artifacts & installers
+/dist/
+*.exe
+*.msi
+*.nsis
+*.sha256
+SHA256SUMS.txt

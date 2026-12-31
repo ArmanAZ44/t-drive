@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/tdrive-core",
+    "crates/tdrive-telegram",
+    "crates/tdrive-fs",
+    "crates/tdrive-cli",
+]
+exclude = [
+    "apps/tdrive-desktop/src-tauri",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+tokio = { version = "1.55.1", features = ["full"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+zeroize = { version = "1.9.2", features = ["derive"] }
+rand = "0.10.5"
+thiserror = "2.0.28"
+anyhow = "1.0.105"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
+clap = { version = "4.6.10", features = ["derive"] }
+async-trait = "0.1.95"
+uuid = { version = "1.30.1", features = ["v4", "serde"] }
+base64 = "0.23.1"
+directories = "6.0.0"
+sha2 = "0.11.3"
+hex = "0.4.3"
+chrono = { version = "0.4.46", features = ["serde"] }
+tokio-socks = "0.5.3"
+tempfile = "3.27.0"
+parking_lot = "0.12.4"
+widestring = "1"
+winfsp = { version = "0.13.3", default-features = false, features = ["notify", "delayload", "system", "windows-61"] }
+windows = { version = "0.61.1", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+] }
+
+# Grammers MTProto crates pinned to Codeberg upstream (GitHub repo was archived Feb 2026)
+grammers-client = { git = "https://codeberg.org/Lonami/grammers.git", rev = "e6d80fc016a5808ee30f47ce33cf75a009a45afd", features = ["proxy"] }
+grammers-mtsender = { git = "https://codeberg.org/Lonami/grammers.git", rev = "e6d80fc016a5808ee30f47ce33cf75a009a45afd", features = ["proxy"] }
+grammers-session = { git = "https://codeberg.org/Lonami/grammers.git", rev = "e6d80fc016a5808ee30f47ce33cf75a009a45afd", default-features = false, features = ["serde"] }
+grammers-tl-types = { git = "https://codeberg.org/Lonami/grammers.git", rev = "e6d80fc016a5808ee30f47ce33cf75a009a45afd" }
+
+tdrive-core = { path = "crates/tdrive-core" }
+tdrive-telegram = { path = "crates/tdrive-telegram" }
+tdrive-fs = { path = "crates/tdrive-fs" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
