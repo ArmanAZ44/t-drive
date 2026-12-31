@@ -7,15 +7,14 @@ use tdrive_core::{NodeKind, NodeOrigin, normalize_virtual_path};
 use tdrive_telegram::TelegramBackend;
 use widestring::U16CStr;
 use windows::Win32::Foundation::{
-    STATUS_ACCESS_DENIED, STATUS_DIRECTORY_NOT_EMPTY, STATUS_INVALID_DEVICE_REQUEST,
+    NTSTATUS, STATUS_ACCESS_DENIED, STATUS_DIRECTORY_NOT_EMPTY, STATUS_INVALID_DEVICE_REQUEST,
     STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_INVALID, STATUS_OBJECT_NAME_NOT_FOUND,
 };
-use windows::Win32::Storage::FileSystem::{FILE_ACCESS_RIGHTS, FILE_FLAGS_AND_ATTRIBUTES};
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
-    VolumeInfo,
+    VolumeInfo, WideNameInfo,
 };
-use winfsp::host::{FileSystemHost, VolumeParams};
+use winfsp::host::{FileSystemHost, FineGuard, VolumeParams};
 use winfsp::{FspError, FspInit, Result as FspResult};
 
 use crate::error::{FsError, FsResult};
@@ -24,7 +23,7 @@ use crate::vfs::VirtualFs;
 /// Active WinFsp mount handle; unmounts cleanly on drop.
 pub struct WinFspMountHandle {
     _init: FspInit,
-    host: Option<FileSystemHost<TDriveWinFspContext>>,
+    host: Option<FileSystemHost<TDriveWinFspContext, FineGuard>>,
 }
 
 impl WinFspMountHandle {
@@ -77,13 +76,12 @@ pub fn mount_vfs(
     params.persistent_acls(false);
     params.reparse_points(false);
     params.post_cleanup_when_modified_only(true);
-    params.um_file_context_is_user_context2(true);
 
     let ctx = TDriveWinFspContext {
         vfs,
         rt: tokio::runtime::Handle::current(),
     };
-    let mut host = FileSystemHost::new(params, ctx)
+    let mut host: FileSystemHost<TDriveWinFspContext, FineGuard> = FileSystemHost::new(params, ctx)
         .map_err(|e| FsError::WinFspUnavailable(format!("failed to create WinFsp host: {e:?}")))?;
     host.mount(drive_letter)
         .map_err(|e| FsError::Other(format!("failed to mount drive {drive_letter}: {e:?}")))?;
@@ -96,21 +94,19 @@ pub fn mount_vfs(
     })
 }
 
+const fn nt_err(status: NTSTATUS) -> FspError {
+    FspError::NTSTATUS(status.0)
+}
+
 fn map_fs_error(err: FsError) -> FspError {
     match err {
-        FsError::NotFound(_) => FspError::NTSTATUS(STATUS_OBJECT_NAME_NOT_FOUND),
-        FsError::AlreadyExists(_) => FspError::NTSTATUS(STATUS_OBJECT_NAME_COLLISION),
-        FsError::AccessDenied(_) => FspError::NTSTATUS(STATUS_ACCESS_DENIED),
-        FsError::Core(tdrive_core::CoreError::InvalidName(_)) => {
-            FspError::NTSTATUS(STATUS_OBJECT_NAME_INVALID)
-        }
-        FsError::Core(tdrive_core::CoreError::NotEmpty(_)) => {
-            FspError::NTSTATUS(STATUS_DIRECTORY_NOT_EMPTY)
-        }
-        FsError::Core(tdrive_core::CoreError::ForeignReadOnly) => {
-            FspError::NTSTATUS(STATUS_ACCESS_DENIED)
-        }
-        _ => FspError::NTSTATUS(STATUS_INVALID_DEVICE_REQUEST),
+        FsError::NotFound(_) => nt_err(STATUS_OBJECT_NAME_NOT_FOUND),
+        FsError::AlreadyExists(_) => nt_err(STATUS_OBJECT_NAME_COLLISION),
+        FsError::AccessDenied(_) => nt_err(STATUS_ACCESS_DENIED),
+        FsError::Core(tdrive_core::CoreError::InvalidName(_)) => nt_err(STATUS_OBJECT_NAME_INVALID),
+        FsError::Core(tdrive_core::CoreError::NotEmpty(_)) => nt_err(STATUS_DIRECTORY_NOT_EMPTY),
+        FsError::Core(tdrive_core::CoreError::ForeignReadOnly) => nt_err(STATUS_ACCESS_DENIED),
+        _ => nt_err(STATUS_INVALID_DEVICE_REQUEST),
     }
 }
 
@@ -168,7 +164,7 @@ impl FileSystemContext for TDriveWinFspContext {
         &self,
         file_name: &U16CStr,
         _create_options: u32,
-        _granted_access: FILE_ACCESS_RIGHTS,
+        _granted_access: u32,
         file_info: &mut OpenFileInfo,
     ) -> FspResult<Self::FileContext> {
         let path = u16_to_vpath(file_name)?;
@@ -188,8 +184,8 @@ impl FileSystemContext for TDriveWinFspContext {
         &self,
         file_name: &U16CStr,
         create_options: u32,
-        _granted_access: FILE_ACCESS_RIGHTS,
-        _file_attributes: FILE_FLAGS_AND_ATTRIBUTES,
+        _granted_access: u32,
+        _file_attributes: u32,
         _security_descriptor: Option<&[c_void]>,
         _allocation_size: u64,
         _extra_buffer: Option<&[u8]>,
@@ -292,14 +288,14 @@ impl FileSystemContext for TDriveWinFspContext {
     fn overwrite(
         &self,
         context: &Self::FileContext,
-        _file_attributes: FILE_FLAGS_AND_ATTRIBUTES,
+        _file_attributes: u32,
         _replace_file_attributes: bool,
         _allocation_size: u64,
         _extra_buffer: Option<&[u8]>,
         file_info: &mut FileInfo,
     ) -> FspResult<()> {
         if context.origin != NodeOrigin::Managed {
-            return Err(FspError::NTSTATUS(STATUS_ACCESS_DENIED));
+            return Err(nt_err(STATUS_ACCESS_DENIED));
         }
         *context.write_buffer.lock() = Some(Vec::new());
         let attr = self.vfs.stat(&context.path).map_err(map_fs_error)?;
@@ -338,7 +334,7 @@ impl FileSystemContext for TDriveWinFspContext {
         file_info: &mut FileInfo,
     ) -> FspResult<u32> {
         if context.is_dir || context.origin != NodeOrigin::Managed {
-            return Err(FspError::NTSTATUS(STATUS_ACCESS_DENIED));
+            return Err(nt_err(STATUS_ACCESS_DENIED));
         }
         let mut guard = context.write_buffer.lock();
         if guard.is_none() {
@@ -380,7 +376,7 @@ impl FileSystemContext for TDriveWinFspContext {
         file_info: &mut FileInfo,
     ) -> FspResult<()> {
         if context.origin != NodeOrigin::Managed {
-            return Err(FspError::NTSTATUS(STATUS_ACCESS_DENIED));
+            return Err(nt_err(STATUS_ACCESS_DENIED));
         }
         if !set_allocation_size {
             let mut guard = context.write_buffer.lock();
@@ -411,7 +407,7 @@ impl FileSystemContext for TDriveWinFspContext {
             for entry in entries {
                 let mut info = DirInfo::<255>::new();
                 info.set_name(&entry.node.name)
-                    .map_err(|_| FspError::NTSTATUS(STATUS_OBJECT_NAME_INVALID))?;
+                    .map_err(|_| nt_err(STATUS_OBJECT_NAME_INVALID))?;
                 fill_file_info(&entry, info.file_info_mut());
                 let _ = lock.write(&mut info);
             }
@@ -440,7 +436,7 @@ impl FileSystemContext for TDriveWinFspContext {
         delete_file: bool,
     ) -> FspResult<()> {
         if context.origin != NodeOrigin::Managed {
-            return Err(FspError::NTSTATUS(STATUS_ACCESS_DENIED));
+            return Err(nt_err(STATUS_ACCESS_DENIED));
         }
         *context.delete_on_close.lock() = delete_file;
         Ok(())

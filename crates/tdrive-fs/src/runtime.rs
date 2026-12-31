@@ -8,7 +8,7 @@ use tdrive_core::{
 use tdrive_telegram::{GrammersTelegramBackend, TelegramBackend};
 use tokio::sync::oneshot;
 
-use crate::error::{FsError, FsResult};
+use crate::error::FsResult;
 use crate::vfs::{VfsConfig, VirtualFs};
 
 /// Isolated runtime state for a single Telegram account/drive.
@@ -90,7 +90,7 @@ impl AccountRuntime {
 
     #[cfg(not(windows))]
     pub fn mount_winfsp(&self, _drive_letter: &str) -> FsResult<()> {
-        Err(FsError::WinFspUnavailable(
+        Err(crate::error::FsError::WinFspUnavailable(
             "WinFsp mounting is only supported on Windows 10/11 x64.".into(),
         ))
     }
