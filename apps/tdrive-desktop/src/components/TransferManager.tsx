@@ -1,0 +1,212 @@
+import React, { useState } from "react";
+import { AlertTriangle, CheckCircle2, Pause, Play, RotateCcw, ShieldCheck, Trash2, X } from "lucide-react";
+import type { AccountSummary, AppLanguage, ErrorLogEntry, TransferRecord } from "../types";
+import { formatBytes, formatEta, getTranslations } from "../i18n";
+
+interface Props {
+  lang: AppLanguage;
+  accounts: AccountSummary[];
+  transfers: TransferRecord[];
+  errors: ErrorLogEntry[];
+  onTransferAction: (id: string, action: "pause" | "resume" | "retry" | "cancel") => void;
+  onClearErrors: () => void;
+}
+
+export const TransferManager: React.FC<Props> = ({
+  lang,
+  accounts,
+  transfers,
+  errors,
+  onTransferAction,
+  onClearErrors,
+}) => {
+  const t = getTranslations(lang);
+  const [tab, setTab] = useState<"transfers" | "errors">("transfers");
+  const [filterAcc, setFilterAcc] = useState<string>("all");
+
+  const filteredTransfers = filterAcc === "all" ? transfers : transfers.filter((tr) => tr.account_id === filterAcc);
+  const filteredErrors = filterAcc === "all" ? errors : errors.filter((e) => e.account_id === filterAcc);
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">{t.transfers.title}</h1>
+          <p className="page-desc">{t.transfers.subtitle}</p>
+        </div>
+        <select
+          className="select"
+          style={{ width: "auto", minWidth: 180 }}
+          value={filterAcc}
+          onChange={(e) => setFilterAcc(e.target.value)}
+          aria-label="Filter by account"
+        >
+          <option value="all">{t.transfers.filterAll}</option>
+          {accounts.map((acc) => (
+            <option key={acc.id} value={acc.id}>
+              {acc.drive_letter} {acc.display_name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="tabs-bar" role="tablist">
+        <button
+          role="tab"
+          aria-selected={tab === "transfers"}
+          className={`tab-btn ${tab === "transfers" ? "active" : ""}`}
+          onClick={() => setTab("transfers")}
+        >
+          {t.transfers.tabTransfers} (<span className="ltr-token">{filteredTransfers.length}</span>)
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === "errors"}
+          className={`tab-btn ${tab === "errors" ? "active" : ""}`}
+          onClick={() => setTab("errors")}
+        >
+          {t.transfers.tabErrors} (<span className="ltr-token">{filteredErrors.length}</span>)
+        </button>
+      </div>
+
+      {tab === "transfers" ? (
+        <div className="surface-card" style={{ padding: 0, overflow: "hidden" }}>
+          {filteredTransfers.length === 0 ? (
+            <div style={{ padding: 36, textAlign: "center", color: "var(--text-tertiary)" }}>
+              {t.transfers.emptyTransfers}
+            </div>
+          ) : (
+            filteredTransfers.map((tr) => {
+              const pct = tr.bytes_total > 0 ? Math.min(100, Math.round((tr.bytes_done / tr.bytes_total) * 100)) : 0;
+              const rem = Math.max(0, tr.bytes_total - tr.bytes_done);
+              return (
+                <div className="transfer-row" key={tr.id}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span className="ltr-token">{tr.virtual_path}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", gap: 10, flexWrap: "wrap" }}>
+                      <span>{tr.account_name}</span>
+                      <span className="ltr-token">{tr.kind.toUpperCase()}</span>
+                      <span className="ltr-token">
+                        {formatBytes(tr.bytes_done)} / {formatBytes(tr.bytes_total)} ({pct}%)
+                      </span>
+                      {tr.speed_bps > 0 && (
+                        <>
+                          <span>
+                            {t.transfers.speed}: <span className="ltr-token">{formatBytes(tr.speed_bps)}/s</span>
+                          </span>
+                          <span>
+                            {t.transfers.eta}: <span className="ltr-token">{formatEta(rem, tr.speed_bps)}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {tr.last_error && (
+                      <div style={{ fontSize: 12, color: "var(--danger)", marginTop: 3 }}>
+                        <span className="ltr-token">{tr.last_error}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="progress-track">
+                      <div
+                        className="progress-fill"
+                        style={{
+                          width: `${pct}%`,
+                          background:
+                            tr.status === "completed"
+                              ? "var(--success)"
+                              : tr.status === "failed"
+                                ? "var(--danger)"
+                                : tr.status === "waiting_flood"
+                                  ? "var(--warning)"
+                                  : "var(--accent)",
+                        }}
+                      />
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
+                      <span>{t.transfers.statuses[tr.status]}</span> · {t.transfers.attempts}:{" "}
+                      <span className="ltr-token">{tr.attempts}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {tr.status === "completed" ? (
+                      <span className="status-pill status-mounted">
+                        <CheckCircle2 size={14} /> OK
+                      </span>
+                    ) : null}
+                    {tr.status === "running" || tr.status === "pending" ? (
+                      <button className="btn btn-sm" onClick={() => onTransferAction(tr.id, "pause")} title={t.common.pause}>
+                        <Pause size={14} /> {t.common.pause}
+                      </button>
+                    ) : null}
+                    {tr.status === "paused" || tr.status === "waiting_flood" ? (
+                      <button className="btn btn-sm btn-primary" onClick={() => onTransferAction(tr.id, "resume")} title={t.common.resume}>
+                        <Play size={14} /> {t.common.resume}
+                      </button>
+                    ) : null}
+                    {tr.status === "failed" || tr.status === "cancelled" ? (
+                      <button className="btn btn-sm" onClick={() => onTransferAction(tr.id, "retry")} title={t.common.retry}>
+                        <RotateCcw size={14} /> {t.common.retry}
+                      </button>
+                    ) : null}
+                    {tr.status !== "completed" && tr.status !== "cancelled" && (
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => onTransferAction(tr.id, "cancel")}
+                        aria-label={t.common.cancel}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="alert alert-info" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <ShieldCheck size={16} />
+              <span>{t.transfers.noSecretsNote}</span>
+            </div>
+            {filteredErrors.length > 0 && (
+              <button className="btn btn-sm btn-danger" onClick={onClearErrors}>
+                <Trash2 size={14} /> {t.transfers.clearErrors}
+              </button>
+            )}
+          </div>
+          <div className="surface-card" style={{ padding: 0, overflow: "hidden" }}>
+            {filteredErrors.length === 0 ? (
+              <div style={{ padding: 36, textAlign: "center", color: "var(--text-tertiary)" }}>
+                {t.transfers.emptyErrors}
+              </div>
+            ) : (
+              filteredErrors.map((err) => (
+                <div className="transfer-row" key={err.id} style={{ gridTemplateColumns: "1fr auto" }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <AlertTriangle size={15} style={{ color: "var(--warning)" }} />
+                      <strong>{err.account_name}</strong>
+                      <span className="status-pill status-warning ltr-token">{err.code}</span>
+                      {err.path && <span className="ltr-token mono" style={{ fontSize: 12 }}>{err.path}</span>}
+                    </div>
+                    <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>{err.message}</div>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                    <span className="ltr-token">{new Date(err.timestamp * 1000).toLocaleTimeString()}</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

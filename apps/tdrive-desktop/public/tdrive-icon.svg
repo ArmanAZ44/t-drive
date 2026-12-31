@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E8AE0"/>
+      <stop offset="1" stop-color="#005A9E"/>
+    </linearGradient>
+    <linearGradient id="drive" x1="24" y1="68" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#DCECF9" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)"/>
+  <!-- Paper plane / cloud arrow -->
+  <path d="M90.5 31.2L31.8 53.6c-3.9 1.5-3.8 7 0.2 8.3l15.4 4.9 6 18.6c0.8 2.5 3.9 3.2 5.7 1.3l8.9-9.1 15.1 11.1c2.7 2 6.6 0.6 7.3-2.7l7.5-49.2c0.6-3.7-3-6.7-7.4-5.6z" fill="#FFFFFF" fill-opacity="0.96"/>
+  <path d="M47.4 66.8L83.2 42.1 54.6 72.9l-1.1 11.4-6.1-17.5z" fill="#0067C0" fill-opacity="0.45"/>
+  <!-- Drive tray base -->
+  <rect x="24" y="84" width="80" height="22" rx="7" fill="url(#drive)"/>
+  <circle cx="91" cy="95" r="3.5" fill="#0067C0"/>
+  <rect x="34" y="92.5" width="32" height="5" rx="2.5" fill="#0067C0" fill-opacity="0.32"/>
+</svg>
