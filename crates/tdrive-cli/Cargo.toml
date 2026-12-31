@@ -1,0 +1,21 @@
+[package]
+name = "tdrive-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless CLI for T-Drive (diagnostics, mounting, sync, cache, transfers, and mock smoke testing)"
+
+[[bin]]
+name = "tdrive"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tdrive-core.workspace = true
+tdrive-fs.workspace = true
+tdrive-telegram.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

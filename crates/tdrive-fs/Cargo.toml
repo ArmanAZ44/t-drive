@@ -1,0 +1,32 @@
+[package]
+name = "tdrive-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Virtual filesystem engine, Explorer anti-download policy, multi-account runtime, and WinFsp adapter for T-Drive"
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+hex.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tdrive-core.workspace = true
+tdrive-telegram.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+widestring.workspace = true
+windows.workspace = true
+winfsp.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winfsp = { version = "0.13.3", default-features = false, features = ["delayload"] }
+
+[dev-dependencies]
+tempfile.workspace = true
