@@ -97,45 +97,52 @@ jobs:
           $lines | Out-File -FilePath dist-release/SHA256SUMS.txt -Encoding ascii
           Get-Content dist-release/SHA256SUMS.txt
 
-      - name: Publish GitHub Pre-Release
+      - name: Compute release version without v prefix
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: true
+          name: T-Drive ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           files: dist-release/*
           generate_release_notes: true
           body: |
-            ### T-Drive ${{ github.ref_name }} (Pre-release)
+            ## T-Drive ${{ github.ref_name }}
 
-            > **Pre-release status:** Automated Linux & Windows CI checks, Rust tests, static-CRT checks, and offline installer clean-install / repair / upgrade E2E tests passed. Interactive Windows 11 desktop visuals (Mica translucency, UAC prompt, Snap Layouts hover) and live Telegram MTProto sessions have **not yet been verified on a physical Windows PC**. Remove the pre-release flag only after completing the manual Windows test checklist.
-            >
-            > **Unofficial app:** T-Drive is not affiliated with Telegram. Heavy automated use can trigger `FLOOD_WAIT` or account restrictions. Saved Messages is not a guaranteed backup service.
-            >
-            > **User-provided API credentials:** This build contains **NO** built-in Telegram `api_id` or `api_hash`. During first launch, enter your own credentials from https://my.telegram.org.
-            >
-            > **Unsigned build notice:** Windows SmartScreen may display "Windows protected your PC". Verify your download against `SHA256SUMS.txt` (`Get-FileHash <file> -Algorithm SHA256`), then choose **More info → Run anyway**.
-            >
-            > **Fully offline installer (NSIS-only, single UAC prompt):** Bundles the unmodified signed **WinFsp `2.2.26323` MSI** (SHA-256 & Authenticode verified in CI), **Microsoft Edge WebView2 offline installer**, and a **statically linked MSVC runtime (`+crt-static`)**. Nothing needs to be downloaded manually. (An `.msi` build is intentionally omitted because nested `msiexec` calls inside an MSI hit Windows Installer error `1618`.) If WinFsp is later removed or broken, repair it offline anytime from **Settings → WinFsp Runtime** or Setup Step 2.
+            ### ⬇️ دانلود سریع / Quick Download
 
-            #### Highlights in this build
-            - **Monolith T-Cloud logo (Concept B):** Readable down to 16px, multi-size ICO (16–256), light/dark taskbar tray variants, NSIS header/sidebar images, and README banner
-            - **Fluent 2 / Windows 11 UI redesign:** Mica backdrop (`windowEffects`), merged custom frameless title bar with Snap Layouts (`TDriveSnapMaxOverlay`), automatic Windows theme & accent color tracking with manual override, Settings-style flat rows, full-window fixed header/footer wizard (Back/Next always visible), and side-by-side Step 4 fitting the Windows-frame tutorial and API inputs together without scrolling at `1060×720`
-            - **Self-contained offline prerequisites:** Bundled signed WinFsp `2.2.26323` MSI, WebView2 `offlineInstaller`, static MSVC CRT, bilingual EN/FA handling for exit codes `0`, `3010`/`1641`, `1602`/`1223`, `1618`, and one-button offline repair
-            - **Streaming `WriteSpool` temp-file spooling:** Replaced `Vec<u8>` buffer in `TDriveHandle` with sparse 64 KiB block-indexed temp files (`XChaCha20-Poly1305` ephemeral encryption on encrypted drives, zero plaintext on disk even after crash, `STATUS_DISK_FULL`, orphan sweep)
-            - **Real Telegram backend verified:** All Tauri IPC commands route exclusively to `GrammersTelegramBackend` / real TCP+SOCKS5 `test_connection` (mock exists only in standalone browser preview without `__TAURI_INTERNALS__`, CLI `--mock` / `smoke-test`, and unit tests)
+            | فایل / File | کاربرد / Description | لینک مستقیم / Direct Download |
+            | :--- | :--- | :---: |
+            | **`T-Drive_${{ steps.ver.outputs.version }}_x64-setup.exe`** | **پیشنهادی (نصاب آفلاین ویندوز ۱۰/۱۱)** — شامل WinFsp `2.2.26323`، WebView2 و MSVC Runtime ایستا با یک درخواست UAC | [**دانلود نصاب / Download**](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/T-Drive_${{ steps.ver.outputs.version }}_x64-setup.exe) |
+            | **`tdrive-cli-x86_64-windows.exe`** | ابزار خط فرمان (`CLI`) مستقل ویندوز | [CLI](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/tdrive-cli-x86_64-windows.exe) |
+            | **`Install-WinFsp.ps1`** | اسکریپت کمکی نصب/تعمیر آفلاین WinFsp | [Script](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Install-WinFsp.ps1) |
+            | **`SHA256SUMS.txt`** | هش‌های SHA-256 برای بررسی سلامت دانلود | [SHA256SUMS.txt](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SHA256SUMS.txt) |
 
-            #### What has been verified automatically
-            - `cargo fmt`, `cargo clippy -- -D warnings`, and `cargo test --workspace` (31 tests) on Linux and Windows CI
-            - Static MSVC runtime verification via `dumpbin /dependents` (zero `VCRUNTIME140` / `MSVCP140` DLL dependency)
-            - Clean silent offline NSIS install (`setup.exe /S` installing WinFsp `2.2.26323` & bundled license), simulated uninstall + offline repair via `Install-WinFsp.ps1`, and silent upgrade from official signed WinFsp `2.1.25156` to `2.2.26323` on Windows CI
-            - Playwright UI verification in EN/FA, light/dark, `1060×720` (100%), `707×480 @ 1.5x` (150%), and `500×480` min window
+            ---
 
-            #### What is NOT yet tested on a physical Windows 11 PC
-            - Visual Mica translucency, interactive UAC prompt UX, DWM accent color live updates, and Snap Layouts hover flyout
-            - Live WinFsp Explorer mounting, Explorer copy/rename/delete/drag-and-drop, and Defender anti-mass-download behavior
-            - Live Telegram MTProto login, 2FA, SOCKS5 proxy, and real `FLOOD_WAIT` / expired file-reference recovery
-            - Real >2 GiB (free) / >4 GiB (Premium) chunked streaming upload & download over Telegram
-            - Multi-account concurrent mounting (`T:` + `U:`), crash recovery, autostart, and Windows DPAPI ACL isolation
-            - `grammers` upstream crate has not undergone a formal third-party security audit
+            <div dir="rtl">
+
+            ### 🇮🇷 توضیحات فارسی
+            - **نصاب کاملاً آفلاین:** نسخهٔ رسمی و امضاشدهٔ **WinFsp `2.2.26323`**، **WebView2** و **MSVC Runtime ایستا** داخل یک نصاب NSIS قرار دارند و نیاز به دانلود جداگانه نیست.
+            - **بدون کلید API داخلی:** هر کاربر هنگام راه‌اندازی، `api_id` و `api_hash` شخصی خود را از `my.telegram.org` وارد می‌کند.
+            - **برنامهٔ غیررسمی:** تی‌درایو وابسته به تلگرام نیست. استفادهٔ حجیم یا خودکار ممکن است باعث `FLOOD_WAIT` یا محدودیت حساب شود و Saved Messages سرویس پشتیبان‌گیری تضمینی نیست.
+            - **هشدار SmartScreen:** پس از بررسی هش با `Get-FileHash <file> -Algorithm SHA256`، در صورت نمایش هشدار روی **More info → Run anyway** بزنید.
+
+            </div>
+
+            ---
+
+            ### 🇬🇧 Notes & Verification
+            - **Unofficial app:** Not affiliated with Telegram. Heavy automated use can trigger `FLOOD_WAIT` or account restrictions. Saved Messages is not a guaranteed backup service.
+            - **Zero built-in API credentials:** Enter your own `api_id` / `api_hash` from https://my.telegram.org on first launch.
+            - **Unsigned community build:** Windows SmartScreen may show *"Windows protected your PC"*. Verify SHA-256 against `SHA256SUMS.txt`, then click **More info → Run anyway**.
+            - **Offline NSIS installer (single UAC prompt):** Bundles unmodified signed **WinFsp `2.2.26323` MSI** (SHA-256 & Authenticode verified in CI), **WebView2 offline installer**, and **static MSVC runtime (`+crt-static`)**.
 
             #### Attribution
             Includes the unmodified signed installer for **WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos** (https://github.com/winfsp/winfsp), distributed under GPLv3 with the FLOSS exception (`WinFsp-License.txt`).

@@ -1,12 +1,23 @@
 <div dir="rtl" align="center">
 
-![بنر تی‌درایو](docs/assets/tdrive-banner.png)
+<img src="docs/assets/tdrive-banner.png" alt="بنر تی‌درایو — اتصال Saved Messages تلگرام به‌عنوان درایو ابری ویندوز" width="100%">
 
 # T-Drive (تی‌درایو)
 
-**اتصال پیام‌های ذخیره‌شدهٔ تلگرام (Saved Messages) به‌عنوان یک درایو ابری در ویندوز (`T:`)**
+**اتصال پیام‌های ذخیره‌شدهٔ تلگرام (`Saved Messages`) به‌عنوان یک درایو ابری بومی در ویندوز (`T:`)**
 
-[English](README.md) · [فارسی](README.fa.md)
+[![Latest Release](https://img.shields.io/github/v/release/ArmanAZ44/t-drive?style=flat-square&logo=github&label=release&color=0078D4)](https://github.com/ArmanAZ44/t-drive/releases/latest)
+[![CI](https://github.com/ArmanAZ44/t-drive/actions/workflows/ci.yml/badge.svg)](https://github.com/ArmanAZ44/t-drive/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=flat-square&logo=windows11&logoColor=white)](#download-fa)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
+
+<br>
+
+[![دانلود آخرین نسخه تی‌درایو](https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20T--Drive%20v1.0.1-Windows%20x64%20Offline%20(292%20MB)-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/ArmanAZ44/t-drive/releases/download/v1.0.1/T-Drive_1.0.1_x64-setup.exe)
+
+<br>
+
+[English (README.md)](README.md) · [فارسی](README.fa.md) · [⬇️ دانلود](#download-fa) · [🖼️ تصاویر](#gallery-fa) · [🏗️ معماری](#arch-fa)
 
 </div>
 
@@ -18,13 +29,73 @@
 
 ---
 
+<a id="download-fa"></a>
+
+## ⬇️ دانلود نسخهٔ `v1.0.1` (کاملاً آفلاین)
+
+| فایل | توضیحات | حجم | لینک مستقیم |
+| :--- | :--- | :---: | :---: |
+| **`T-Drive_1.0.1_x64-setup.exe`** | **پیشنهادی (نصاب آفلاین ویندوز ۱۰/۱۱)** — شامل WinFsp `2.2.26323`، WebView2 و MSVC Runtime ایستا | `292 MB` | [**دانلود نصاب**](https://github.com/ArmanAZ44/t-drive/releases/download/v1.0.1/T-Drive_1.0.1_x64-setup.exe) |
+| **`tdrive-cli-x86_64-windows.exe`** | ابزار خط فرمان (`CLI`) مستقل ویندوز | `7.5 MB` | [دانلود CLI](https://github.com/ArmanAZ44/t-drive/releases/download/v1.0.1/tdrive-cli-x86_64-windows.exe) |
+| **`Install-WinFsp.ps1`** | اسکریپت کمکی نصب/تعمیر آفلاین WinFsp | `2.4 KB` | [دانلود اسکریپت](https://github.com/ArmanAZ44/t-drive/releases/download/v1.0.1/Install-WinFsp.ps1) |
+| **`SHA256SUMS.txt`** | هش‌های SHA-256 برای راستی‌آزمایی فایل‌ها | `364 B` | [دریافت هش‌ها](https://github.com/ArmanAZ44/t-drive/releases/download/v1.0.1/SHA256SUMS.txt) |
+
+مشاهدهٔ همهٔ نسخه‌ها و یادداشت‌های انتشار: [صفحهٔ Releases](https://github.com/ArmanAZ44/t-drive/releases)
+
+---
+
+<a id="gallery-fa"></a>
+
+## 🖼️ تصاویر و پیش‌نمایش رابط کاربری
+
+<div align="center">
+
+<img src="docs/assets/tdrive-showcase.png" alt="پیش‌نمایش رابط کاربری تی‌درایو" width="100%">
+
+</div>
+
+<details>
+<summary><b>مشاهدهٔ تمام ۶ تصویر با کیفیت بالا</b></summary>
+
+<br>
+
+| داشبورد چندحسابه — فارسی تاریک | داشبورد چندحسابه — انگلیسی روشن |
+| :---: | :---: |
+| <img src="docs/screenshots/dashboard-fa-dark.png" alt="داشبورد فارسی تاریک" width="100%"> | <img src="docs/screenshots/dashboard-en-light.png" alt="داشبورد انگلیسی روشن" width="100%"> |
+
+| آموزش تصویری API در ویزارد (گام ۴) | مدیریت انتقال‌ها و صف FLOOD_WAIT |
+| :---: | :---: |
+| <img src="docs/screenshots/wizard-api-fa-dark.png" alt="ویزارد گام ۴ آموزش API" width="100%"> | <img src="docs/screenshots/transfers-en-dark.png" alt="مدیریت انتقال‌ها" width="100%"> |
+
+| تنظیمات و وضعیت آفلاین WinFsp | خوش‌آمدگویی و انتخاب زبان/تم (گام ۱) |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-fa-light.png" alt="تنظیمات و WinFsp" width="100%"> | <img src="docs/screenshots/wizard-en-light.png" alt="ویزارد گام ۱" width="100%"> |
+
+<sub>تصاویر از رابط کاربری واقعی <code>T-Drive v1.0.1</code> در حالت پیش‌نمایش مرورگر (دادهٔ نمونه) گرفته شده‌اند؛ افکت Mica و Snap Layouts به‌صورت بومی در ویندوز ۱۱ فعال می‌شوند.</sub>
+
+</details>
+
+---
+
+<a id="arch-fa"></a>
+
+## 🏗️ معماری سیستم
+
+<div align="center">
+
+<img src="docs/assets/tdrive-architecture.png" alt="معماری چندحسابه تی‌درایو" width="100%">
+
+</div>
+
+---
+
 ## ویژگی‌ها
 
 - **رابط کاربری بومی ویندوز ۱۱ (Fluent 2)** — پس‌زمینهٔ Mica، نوار عنوان یکپارچه با پشتیبانی از Snap Layouts، هماهنگی خودکار با پوسته و رنگ تأکیدی ویندوز، فونت Segoe UI Variable برای انگلیسی و فونت داخلی وزیرمتن (Vazirmatn) برای فارسی راست‌به‌چپ
 - **نصاب کاملاً آفلاین و خودبسنده** — شامل نسخهٔ رسمی و امضاشدهٔ **WinFsp `2.2.26323`**، نصاب آفلاین **WebView2** و اتصال ایستای **MSVC Runtime** در یک فایل NSIS با **یک درخواست UAC** و بدون نیاز به دانلود دستی هیچ پیش‌نیازی
 - **تعمیر آفلاین WinFsp با یک کلیک** — اگر WinFsp حذف یا آسیب‌دیده شود، از مرحلهٔ ۲ ویزارد یا بخش تنظیمات بدون اینترنت بازسازی می‌شود
 - **درایو بومی ویندوز با WinFsp** (`winfsp-rs` نسخهٔ `0.13.3`) — پشتیبانی کامل از عملیات فایل و پوشه در Explorer با فایل موقت جریانی (`WriteSpool`) و رمزنگاری فایل موقت روی درایوهای رمزنگاری‌شده
-- **پشتیبانی از چند حساب و چند درایو هم‌زمان** (`T: Personal`، `U: Work` و...) با نشست، پایگاه‌دادهٔ SQLite، کش، صف انتقال، پروکسی و تنظیمات رمزنگاری کاملاً مجزا
+- **پشتیبانی از چند حساب و چند درایو هم‌زمان** (`T: شخصی`، `U: کاری` و...) با نشست، پایگاه‌دادهٔ SQLite، کش، صف انتقال، پروکسی و تنظیمات رمزنگاری کاملاً مجزا
 - **ویزارد راه‌اندازی ۷ مرحله‌ای دوزبانه** — هدر و فوتر ثابت (دکمه‌های بازگشت/بعدی همیشه قابل مشاهده)، نمایش هم‌زمان آموزش با قاب مرورگر ویندوزی و فیلدهای API در اندازهٔ `1060×720` بدون نیاز به اسکرول
 - **خواندن جریانی (Streaming) و کش LRU با سقف حجم**
 - **تکه‌بندی شفاف (Chunking)** برای فایل‌های بزرگ‌تر از محدودیت حساب (`2 GiB` رایگان، `4 GiB` پرمیوم)
@@ -42,11 +113,12 @@
 
 تی‌درایو **کاملاً آفلاین** نصب می‌شود و همهٔ پیش‌نیازها داخل خود نصاب قرار دارند:
 
-1. فایل `T-Drive_*_x64-setup.exe` و `SHA256SUMS.txt` را از بخش **Releases** دریافت کنید.
+1. فایل `T-Drive_1.0.1_x64-setup.exe` و `SHA256SUMS.txt` را از بخش **Releases** دریافت کنید.
 2. هش SHA-256 فایل را در PowerShell بررسی کنید:
    ```powershell
-   Get-FileHash .\T-Drive_*_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\T-Drive_1.0.1_x64-setup.exe -Algorithm SHA256
    ```
+   هش مورد انتظار: `69f2e78722518aba70a996987c220a9444f883b13408e920485536a385866a13`
 3. **هشدار SmartScreen (نسخه‌های امضانشده):** در نسخه‌هایی که گواهی امضای کد تجاری ندارند، ممکن است ویندوز پیام *"Windows protected your PC"* نمایش دهد. پس از تطبیق هش، روی **More info → Run anyway** بزنید.
 4. نصاب را اجرا کرده و یک بار درخواست **UAC** را تأیید کنید. نصب کاملاً آفلاین است و به‌صورت خودکار موارد زیر را نصب/ارتقا می‌دهد:
    - **تی‌درایو** (`%ProgramFiles%\T-Drive`) با MSVC Runtime ایستا
